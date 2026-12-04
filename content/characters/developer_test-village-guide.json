@@ -1,0 +1,8 @@
+{
+  "id": "developer_test:village-guide",
+  "displayName": "Village Guide",
+  "description": "Temporary interaction NPC used to verify dialogue and quest flow.",
+  "version": 1,
+  "canonStatus": "developer_test",
+  "spawn": { "x": -10, "z": -5 }
+}

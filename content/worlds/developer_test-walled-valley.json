@@ -1,0 +1,13 @@
+{
+  "id": "developer_test:the-walled-valley",
+  "displayName": "The Walled Valley",
+  "description": "Non-canonical prototype region for engine and gameplay testing.",
+  "version": 1,
+  "canonStatus": "developer_test",
+  "seed": 7343011,
+  "terrain": {
+    "source": "generated_grayscale_fallback",
+    "chunkSizeMetres": 96,
+    "heightRange": [-8, 8]
+  }
+}
