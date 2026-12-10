@@ -1,11 +1,11 @@
 export type GameAction =
   | 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'jump' | 'dodge' | 'interact'
-  | 'attack' | 'block' | 'pause' | 'save';
+  | 'attack' | 'heavyAttack' | 'freezeTime' | 'block' | 'pause' | 'save';
 
 const KEY_ACTIONS: Readonly<Record<string, GameAction>> = {
   KeyW: 'forward', KeyS: 'back', KeyA: 'left', KeyD: 'right',
   ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyQ: 'dodge',
-  KeyF: 'interact', Escape: 'pause', KeyP: 'save',
+  KeyF: 'interact', KeyJ: 'attack', KeyR: 'heavyAttack', KeyE: 'freezeTime', Escape: 'pause', KeyP: 'save',
 };
 
 export class InputManager {
@@ -46,6 +46,13 @@ export class InputManager {
     return delta;
   }
 
+  public reset(): void {
+    this.clear();
+    this.mouseDeltaX = 0;
+    this.mouseDeltaY = 0;
+    this.wheelDelta = 0;
+  }
+
   public dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
@@ -59,7 +66,7 @@ export class InputManager {
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     const action = KEY_ACTIONS[event.code];
-    if (!action || (event.target instanceof HTMLInputElement)) return;
+    if (!action || (event.target instanceof HTMLElement && event.target.closest('input, button, select, textarea, [contenteditable]'))) return;
     event.preventDefault();
     if (!this.down.has(action)) this.pressed.add(action);
     this.down.add(action);
@@ -71,7 +78,9 @@ export class InputManager {
   };
   private readonly onMouseDown = (event: MouseEvent): void => {
     if (event.button === 0) {
-      if (document.pointerLockElement !== this.target) this.target.requestPointerLock();
+      if (document.pointerLockElement !== this.target) {
+        try { void this.target.requestPointerLock()?.catch(() => undefined); } catch { /* Keyboard actions remain available. */ }
+      }
       else { this.down.add('attack'); this.pressed.add('attack'); }
     }
     if (event.button === 2) this.down.add('block');

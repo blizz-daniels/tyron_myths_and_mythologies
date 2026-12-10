@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
+import { bladeMoves, freezeTime, SCRAP_CREATURE_HEALTH, type BladeMove } from '../gameplay/CombatMoves';
 import { NexusCharacter, type NexusRole } from '../gameplay/NexusCharacter';
 import { dwelling, fortifications, shrine, steamWorkshop, type StructureCollider } from './NexusLandmarks';
 
@@ -9,6 +10,7 @@ export interface Interactable {
   position: THREE.Vector3;
   range: number;
   message: string;
+  voice?: NexusRole;
 }
 
 interface Resident {
@@ -46,7 +48,9 @@ export class Village {
   private readonly shrine = shrine();
   private readonly enemyInteraction: Interactable;
   private readonly enemyCollider: RAPIER.Collider;
-  private enemyAlive = true;
+  public enemyHealth = SCRAP_CREATURE_HEALTH;
+  private enemyFrozenFor = 0;
+  private enemyHitFor = 0;
   private enemyAttackCooldown = 0;
   private workshopActive = 0;
   private shrineActive = 0;
@@ -73,7 +77,7 @@ export class Village {
     this.scene.add(this.group);
     this.enemyInteraction = {
       id: 'enemy', label: 'Inspect the scrap-creature', position: this.enemy.position, range: 3.4,
-      message: 'The scrap-creature turns toward you. Click to strike.',
+      message: 'Scrap-creature — use the Timeblade or Freeze Time to gain an opening.',
     };
     this.interactables.push(this.enemyInteraction);
   }
@@ -82,7 +86,7 @@ export class Village {
     let closest: Interactable | undefined;
     let bestDistance = Infinity;
     for (const target of this.interactables) {
-      if (target === this.enemyInteraction && !this.enemyAlive) continue;
+      if (target === this.enemyInteraction && this.enemyHealth === 0) continue;
       if (Math.abs(position.y - target.position.y) > 2.3) continue;
       const distance = Math.hypot(position.x - target.position.x, position.z - target.position.z);
       if (distance > target.range || distance >= bestDistance) continue;
@@ -133,20 +137,47 @@ export class Village {
     this.shrine.rings.rotation.y -= delta * (this.shrineActive > 0 ? 1.8 : .27);
   }
 
-  public damageEnemy(origin: THREE.Vector3): boolean {
-    if (!this.enemyAlive || origin.distanceTo(this.enemy.position) > 4) return false;
-    this.enemyAlive = false;
-    this.enemyCollider.setEnabled(false);
-    this.enemy.rotation.z = Math.PI / 2;
-    this.enemy.position.y = this.heightAt(this.enemy.position.x, this.enemy.position.z) + .45;
+  public strikeEnemy(kind: BladeMove, origin: THREE.Vector3, yaw: number, playerBody: RAPIER.RigidBody): boolean {
+    if (this.enemyHealth === 0) return false;
+    const move = bladeMoves[kind];
+    const offset = this.enemy.position.clone().sub(origin);
+    const horizontal = Math.hypot(offset.x, offset.z);
+    if (horizontal > move.reach || Math.abs(offset.y) > 1.7) return false;
+    if (offset.x * Math.sin(yaw) + offset.z * Math.cos(yaw) < move.facing * horizontal) return false;
+    const ray = new this.rapier.Ray(origin, offset);
+    if (this.physics.castRay(ray, 1, true, this.rapier.QueryFilterFlags.EXCLUDE_SENSORS, undefined, this.enemyCollider, playerBody)) return false;
+    this.enemyHealth = Math.max(0, this.enemyHealth - move.damage);
+    this.enemyHitFor = .19;
+    if (this.enemyHealth > 0) return false;
+    this.defeatEnemy();
     return true;
   }
 
+  public defeatEnemy(): void {
+    this.enemyHealth = 0;
+    this.enemyCollider.setEnabled(false);
+    this.enemy.rotation.z = Math.PI / 2;
+    this.enemy.position.y = this.heightAt(this.enemy.position.x, this.enemy.position.z) + .45;
+  }
+
+  public freezeEnemy(origin: THREE.Vector3): void {
+    if (this.enemyHealth > 0 && origin.distanceTo(this.enemy.position) <= freezeTime.radius) this.enemyFrozenFor = freezeTime.hold;
+  }
+
+  public get isEnemyFrozen(): boolean { return this.enemyHealth > 0 && this.enemyFrozenFor > 0; }
+
+  public get prismPosition(): THREE.Vector3 { return this.shrine.group.position; }
+
   public updateEnemy(delta: number, player: THREE.Vector3): boolean {
+    this.enemyFrozenFor = Math.max(0, this.enemyFrozenFor - delta);
+    this.enemyHitFor = Math.max(0, this.enemyHitFor - delta);
+    const shell = this.enemy.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    shell.material.emissive.setHex(this.isEnemyFrozen ? 0x8365ff : this.enemyHitFor > 0 ? 0xff9b50 : 0x000000);
+    shell.material.emissiveIntensity = this.isEnemyFrozen ? .78 : this.enemyHitFor * 4;
     const distance = player.distanceTo(this.enemy.position);
-    if (!this.enemyAlive || distance > 6) return false;
+    if (this.enemyHealth === 0 || this.isEnemyFrozen || distance > 6) return false;
     this.enemy.lookAt(player.x, this.enemy.position.y, player.z);
-    this.enemyAttackCooldown -= delta;
+    this.enemyAttackCooldown = Math.max(0, this.enemyAttackCooldown - delta);
     if (this.enemyAttackCooldown > 0 || distance > 2.1) return false;
     this.enemyAttackCooldown = 1.4;
     return true;
@@ -208,7 +239,7 @@ export class Village {
       this.physicsBodies.push(body);
       const interaction: Interactable = {
         id: data.id, label: `Speak with the ${data.title.toLowerCase()}`,
-        position: new THREE.Vector3(data.x, ground + 1.08, data.z), range: 3, message: data.line,
+        position: new THREE.Vector3(data.x, ground + 1.08, data.z), range: 3, message: data.line, voice: data.role,
       };
       const repeatTalk = data.role !== 'guard' && data.role !== 'elder';
       this.residents.push({ character, interaction, homeYaw: data.yaw, talkingFor: 0, repeatTalk });

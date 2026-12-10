@@ -12,6 +12,8 @@ interface TerrainChunk {
 
 const TREE_TRUNK = new THREE.MeshStandardMaterial({ color: 0x5b4230, flatShading: true });
 const TREE_LEAVES = new THREE.MeshStandardMaterial({ color: 0x31583d, flatShading: true });
+const MEADOW_GRASS = new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide });
+const grassTints = [0x5b8b44, 0x719d55, 0x477d59, 0x9fbc61].map((color) => new THREE.Color(color));
 
 function distanceToPath(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax;
@@ -177,7 +179,50 @@ export class TerrainSystem {
         .setTranslation(x - originX - this.chunkSize / 2, height + 1.1 * scale, z - originZ - this.chunkSize / 2);
       this.physics.createCollider(trunkCollider, body);
     }
+    this.addGrassClumps(group, random, originX, originZ);
     return group;
+  }
+
+  private addGrassClumps(group: THREE.Group, random: SeededRandom, originX: number, originZ: number): void {
+    const positions: number[] = [];
+    const indices: number[] = [];
+    for (let blade = 0; blade < 4; blade += 1) {
+      const yaw = blade * 2.39996;
+      const x = Math.cos(yaw);
+      const z = Math.sin(yaw);
+      const height = .19 + blade * .04;
+      positions.push(
+        x * .08 + z * .045, 0, z * .08 - x * .045, x * .08 - z * .045, 0, z * .08 + x * .045,
+        x * .14, height * .45, z * .14, x * .24, height, z * .24,
+      );
+      const start = blade * 4;
+      indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    const capacity = 680;
+    const grass = new THREE.InstancedMesh(geometry, MEADOW_GRASS, capacity);
+    grass.name = 'Meadow grass clumps';
+    const transform = new THREE.Object3D();
+    let count = 0;
+    for (let i = 0; i < capacity; i += 1) {
+      const x = originX + random.range(0, this.chunkSize);
+      const z = originZ + random.range(0, this.chunkSize);
+      const height = this.getHeight(x, z);
+      if (this.grassCoverage(x, z, height) < .7 || Math.hypot(x, z) < 7.5) continue;
+      transform.position.set(x, height - .015, z);
+      transform.rotation.y = random.range(0, Math.PI * 2);
+      transform.scale.setScalar(random.range(.55, 1.45));
+      transform.updateMatrix();
+      grass.setMatrixAt(count, transform.matrix);
+      grass.setColorAt(count, grassTints[random.integer(0, grassTints.length - 1)]);
+      count += 1;
+    }
+    grass.count = count;
+    grass.receiveShadow = true;
+    group.add(grass);
   }
 
   private terrainColor(x: number, z: number, height: number): [number, number, number] {
@@ -204,6 +249,9 @@ export class TerrainSystem {
   }
 
   private disposeDecorations(group: THREE.Group): void {
-    group.traverse((node) => { if (node instanceof THREE.Mesh) node.geometry.dispose(); });
+    group.traverse((node) => {
+      if (node instanceof THREE.Mesh) node.geometry.dispose();
+      if (node instanceof THREE.InstancedMesh) node.dispose();
+    });
   }
 }

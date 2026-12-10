@@ -3,6 +3,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { Vector3 } from 'three';
 import type { InputManager } from '@tyron/engine/input/Input';
 import { DEFAULT_SETTINGS } from '@tyron/shared/types';
+import { bladeMoves, freezeTime, SCRAP_CREATURE_HEALTH } from '../apps/game/src/gameplay/CombatMoves';
+import { PLAYER_FOOT_OFFSET } from '../apps/game/src/gameplay/PlayerController';
 import { GameScene } from '../apps/game/src/scenes/GameScene';
 
 const frame = 1 / 60;
@@ -14,7 +16,7 @@ const idle = {
 } as unknown as InputManager;
 
 function placePlayer(game: GameScene, x: number, z: number): void {
-  game.player.respawn(new Vector3(x, game.terrain.getHeight(x, z) + 1.17, z));
+  game.player.respawn(new Vector3(x, game.terrain.getHeight(x, z) + PLAYER_FOOT_OFFSET + .06, z));
   for (let step = 0; step < 10; step += 1) game.simulate(frame, idle);
 }
 
@@ -120,7 +122,7 @@ describe('GameScene startup', () => {
       placePlayer(game, 0, 7.25);
       move(game, 0);
       expect(game.player.position.z).toBeLessThan(4);
-      expect(game.player.position.y).toBeGreaterThan(game.terrain.getHeight(0, 0) + 2.65);
+      expect(game.player.position.y).toBeGreaterThan(game.terrain.getHeight(0, 0) + PLAYER_FOOT_OFFSET + 1.55);
     } finally {
       game.dispose();
     }
@@ -170,6 +172,66 @@ describe('GameScene startup', () => {
       expect(Math.abs(game.player.position.z + 36)).toBeGreaterThan(1.75);
       expect(game.player.health).toBe(65);
       expect(game.player.stamina).toBe(43);
+    } finally {
+      game.dispose();
+    }
+  });
+
+  it('emits grass footfalls while travelling and falls silent when idle or blocked', () => {
+    const game = new GameScene();
+    const forward = { ...idle, isDown: (action: string) => action === 'forward' } as unknown as InputManager;
+    try {
+      placePlayer(game, 24, 8);
+      game.camera.yaw = 0;
+      const planting = Array.from({ length: 65 }, () => game.simulate(frame, forward).footstep).filter(Boolean);
+      expect(planting.map((step) => step?.foot)).toEqual(['left', 'right', 'left']);
+      expect(planting.every((step) => step?.surface === 'grass')).toBe(true);
+      for (let step = 0; step < 40; step += 1) expect(game.simulate(frame, idle).footstep).toBeUndefined();
+
+      placePlayer(game, 38, 14);
+      game.camera.yaw = -Math.PI / 2;
+      for (let step = 0; step < 65; step += 1) game.simulate(frame, forward);
+      expect(game.player.position.x).toBeLessThan(40.4);
+      for (let step = 0; step < 40; step += 1) expect(game.simulate(frame, forward).footstep).toBeUndefined();
+    } finally {
+      game.dispose();
+    }
+  });
+
+  it('releases directional Timeblade attacks once and freezes enemy retaliation during the special', () => {
+    const game = new GameScene();
+    const use = (action: string, frames: number) => {
+      let pressed = true;
+      const input = {
+        ...idle,
+        consumePressed: (key: string) => {
+          if (!pressed || key !== action) return false;
+          pressed = false;
+          return true;
+        },
+      } as unknown as InputManager;
+      return Array.from({ length: frames }, () => game.simulate(frame, input)).flatMap((state) => state.releasedMove ?? []);
+    };
+    try {
+      placePlayer(game, 54.5, 7);
+      expect(use('freezeTime', 53)).toEqual(['freeze']);
+      expect(game.scene.getObjectByName('Freeze Time field')).toBeDefined();
+      expect(game.village.isEnemyFrozen).toBe(true);
+      expect(game.player.freezeCooldown).toBeGreaterThan(freezeTime.cooldown - 1);
+      expect(use('freezeTime', 12)).toEqual([]);
+
+      placePlayer(game, 55.12, 7);
+      expect(game.player.health).toBe(100);
+      game.camera.yaw = Math.PI / 2;
+      expect(use('attack', 26)).toEqual(['attack']);
+      expect(game.village.enemyHealth).toBe(SCRAP_CREATURE_HEALTH);
+      game.camera.yaw = -Math.PI / 2;
+      expect(use('attack', 26)).toEqual(['attack']);
+      expect(game.village.enemyHealth).toBe(SCRAP_CREATURE_HEALTH - bladeMoves.attack.damage);
+      expect(use('heavyAttack', 55)).toEqual(['heavy']);
+      expect(game.village.enemyHealth).toBe(0);
+      expect(game.player.health).toBe(100);
+      expect(game.snapshot().collectedItems).toContain('developer_test:scrap-core');
     } finally {
       game.dispose();
     }

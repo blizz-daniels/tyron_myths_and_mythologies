@@ -2,6 +2,8 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { CapeCloth } from './CapeCloth';
+import type { Gait } from './FootfallClock';
 
 export type NexusRole = 'martheous' | 'worker' | 'villager' | 'mechanic' | 'merchant' | 'guard' | 'elder';
 
@@ -15,8 +17,12 @@ export class NexusCharacter {
   private readonly fallback = new THREE.Group();
   private model?: THREE.Group;
   private sword?: THREE.Object3D;
+  private cape?: CapeCloth;
+  private readonly timeMaterials = new Set<THREE.MeshStandardMaterial>();
+  private glow = 0;
   private mixer?: THREE.AnimationMixer;
   private activeAction?: THREE.AnimationAction;
+  private locomotionPhase?: number;
   private current = { name: 'idle', repeat: true, speed: 1 };
   private readonly actions = new Map<string, THREE.AnimationAction>();
   private disposed = false;
@@ -38,8 +44,9 @@ export class NexusCharacter {
   }
 
   public play(name: string, repeat = true, speed = 1, restart = false): void {
+    this.locomotionPhase = undefined;
     this.current = { name, repeat, speed };
-    if (this.sword) this.sword.visible = name === 'attack';
+    if (this.sword) this.sword.visible = name === 'attack' || name === 'heavy';
     const action = this.actions.get(name);
     if (!action) return;
     action.setEffectiveTimeScale(speed);
@@ -54,12 +61,27 @@ export class NexusCharacter {
     if (previous && previous !== action) action.crossFadeFrom(previous, .11, false);
   }
 
+  public playLocomotion(gait: Gait, phase: number): void {
+    this.play(gait, true, 0);
+    this.locomotionPhase = phase;
+    const action = this.actions.get(gait);
+    if (action) action.time = action.getClip().duration * phase;
+  }
+
   public update(delta: number): void { this.mixer?.update(delta); }
+
+  public updateCape(delta: number): void { this.cape?.update(delta); }
+
+  public setTimeGlow(strength: number): void {
+    this.glow = strength;
+    for (const material of this.timeMaterials) material.emissiveIntensity = .2 + strength * 2.2;
+  }
 
   public dispose(): void {
     this.disposed = true;
     this.mixer?.stopAllAction();
     if (this.model) this.mixer?.uncacheRoot(this.model);
+    this.cape?.dispose();
     this.disposeModel(this.visual);
   }
 
@@ -75,6 +97,9 @@ export class NexusCharacter {
       object.castShadow = true;
       object.receiveShadow = true;
       if (object instanceof THREE.SkinnedMesh) object.frustumCulled = false;
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        if (material instanceof THREE.MeshStandardMaterial && material.name.startsWith('Time energy')) this.timeMaterials.add(material);
+      }
     });
     this.model = model;
     this.sword = model.getObjectByName('DrawnBlade');
@@ -83,8 +108,19 @@ export class NexusCharacter {
     this.visual.remove(this.fallback);
     this.disposeModel(this.fallback);
     this.visual.add(model);
-    this.play(this.current.name, this.current.repeat, this.current.speed);
+    if (this.role === 'martheous') {
+      const previews: THREE.Object3D[] = [];
+      model.traverse((object) => { if (object.userData.capePreview === true) previews.push(object); });
+      if (previews.length > 0) {
+        this.cape = CapeCloth.attach(this.visual, model);
+        if (this.cape) for (const preview of previews) preview.visible = false;
+      }
+    }
+    if (this.locomotionPhase !== undefined) this.playLocomotion(this.current.name as Gait, this.locomotionPhase);
+    else this.play(this.current.name, this.current.repeat, this.current.speed);
+    this.setTimeGlow(this.glow);
     this.mixer.update(0);
+    this.updateCape(0);
   }
 
   private disposeModel(model: THREE.Object3D): void {

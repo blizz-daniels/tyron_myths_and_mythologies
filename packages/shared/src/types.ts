@@ -34,7 +34,7 @@ export interface GameSettings {
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
-  pixelScale: 2,
+  pixelScale: 1,
   renderDistance: 1,
   masterVolume: 0.7,
   cameraSensitivity: 1,

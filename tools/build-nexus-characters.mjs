@@ -15,7 +15,7 @@ globalThis.FileReader = class {
 };
 
 const palettes = {
-  martheous: { skin: '#995d42', hair: '#24191d', shirt: '#dfc6a1', coat: '#39393e', lower: '#544342', trim: '#c89548', accent: '#8b2d32', width: 1 },
+  martheous: { skin: '#a26748', hair: '#24191e', shirt: '#ead3ad', coat: '#373039', lower: '#514139', trim: '#d7a656', accent: '#812b40', width: .97 },
   worker: { skin: '#995b3c', hair: '#281e19', shirt: '#a18967', coat: '#766348', lower: '#534a40', trim: '#795239', accent: '#6e492b', width: 1 },
   villager: { skin: '#a56c4b', hair: '#312520', shirt: '#cfbf9e', coat: '#44534f', lower: '#453e3e', trim: '#a47543', accent: '#d3b993', width: 1.04 },
   mechanic: { skin: '#ac7145', hair: '#29201f', shirt: '#776a4a', coat: '#4b4341', lower: '#594e40', trim: '#bf9150', accent: '#806344', width: 1.28 },
@@ -26,6 +26,7 @@ const palettes = {
 const playerClips = {
   idle: 'Idle_Loop', jog: 'Jog_Fwd_Loop', sprint: 'Sprint_Loop', takeoff: 'Jump_Start',
   airborne: 'Jump_Loop', land: 'Jump_Land', roll: 'Roll', attack: 'Sword_Regular_A', interact: 'Interact',
+  heavy: 'Sword_Attack', freeze: 'Spell_Simple_Shoot',
 };
 const civilianClips = {
   worker: { idle: 'Idle_Loop', talk: 'Idle_Talking_Loop' },
@@ -36,10 +37,11 @@ const civilianClips = {
   elder: { idle: 'Idle_Loop', talk: 'Yes' },
 };
 
-const [libraryOnePath, libraryTwoPath] = process.argv.slice(2);
+const [libraryOnePath, libraryTwoPath, ...roles] = process.argv.slice(2);
 if (!libraryOnePath || !libraryTwoPath) {
-  throw new Error('Usage: node tools/build-nexus-characters.mjs <UAL1_Standard.glb> <UAL2_Standard.glb>');
+  throw new Error('Usage: node tools/build-nexus-characters.mjs <UAL1_Standard.glb> <UAL2_Standard.glb> [role ...]');
 }
+for (const role of roles) if (!Object.hasOwn(palettes, role)) throw new Error(`Unknown character role ${role}`);
 const loader = new GLTFLoader();
 const readGlb = async (path) => loader.parseAsync(new Uint8Array(await readFile(path)).buffer, '');
 const libraries = await Promise.all([readGlb(libraryOnePath), readGlb(libraryTwoPath)]);
@@ -48,6 +50,7 @@ const output = new URL('../public/assets/nexus-characters/', import.meta.url);
 await mkdir(output, { recursive: true });
 
 for (const [role, palette] of Object.entries(palettes)) {
+  if (roles.length && !roles.includes(role)) continue;
   const rig = await readGlb(libraryOnePath);
   const skeleton = rig.scene.getObjectByName('Mannequin_1').skeleton;
   rig.scene.getObjectByName('Mannequin').removeFromParent();
@@ -75,6 +78,8 @@ function buildCharacter(role, p, rig, skeleton) {
   const boneIndices = new Map(skeleton.bones.map((bone, index) => [bone.name, index]));
   const main = new T.MeshStandardMaterial({ name: 'Dyed fabric and leather', vertexColors: true, roughness: .83, flatShading: true });
   const metal = new T.MeshStandardMaterial({ name: 'Bronze and steel', vertexColors: true, roughness: .42, metalness: .46, flatShading: true });
+  const markings = new T.MeshStandardMaterial({ name: 'Time energy markings', vertexColors: true, emissive: '#e7a04a', emissiveIntensity: .2 });
+  const essence = new T.MeshStandardMaterial({ name: 'Time energy essence', vertexColors: true, emissive: '#b156ff', emissiveIntensity: .2 });
   const head = 'Head';
   const chest = 'spine_03';
   const hips = 'pelvis';
@@ -157,7 +162,7 @@ function buildCharacter(role, p, rig, skeleton) {
     add(geometry, color, weights);
   }
 
-  function cloth(corners, color, weights, thickness = .014) {
+  function cloth(corners, color, weights, thickness = .014, finish = false) {
     const [left, right, hemRight, tip, hemLeft] = corners;
     const center = [(left[0] + right[0] + tip[0]) / 3, (left[1] + right[1] + tip[1]) / 3, (left[2] + right[2] + tip[2]) / 3 + thickness];
     const points = [left, right, hemRight, tip, hemLeft, center];
@@ -168,7 +173,7 @@ function buildCharacter(role, p, rig, skeleton) {
     geometry.setIndex(faces);
     const surface = geometry.toNonIndexed();
     surface.computeVertexNormals();
-    add(surface, color, weights);
+    add(surface, color, weights, finish);
   }
 
   const torso = ({ y }) => {
@@ -323,21 +328,55 @@ function buildCharacter(role, p, rig, skeleton) {
 
   if (role === 'martheous') {
     curls(true);
-    for (const sign of [-1, 1]) ellipsoid(sign*.108, 1.579, .026, .011, .032, .014, p.trim, head, 7, 4, true);
+    for (let i = 0; i < 14; i += 1) {
+      const angle = i * 2.39996;
+      const x = Math.sin(angle) * .09;
+      const fall = (i % 5) * .017;
+      piping([[x*.43, 1.79, -.07], [x*.77, 1.825, -.16], [x*1.35, 1.76, -.22 - fall*.4],
+        [x*1.68+.027, 1.58-fall, -.205-fall], [x*1.24, 1.53-fall, -.24-fall*.5]], .013 + (i % 3)*.003,
+      i % 3 === 0 ? '#46302f' : p.hair, head);
+      if (i % 4 === 1) ellipsoid(x*1.68+.027, 1.58-fall, -.205-fall, .017, .019, .02, p.trim, head, 7, 4, true);
+    }
+    for (const sign of [-1, 1]) {
+      ring(sign*.111, 1.58, .038, .015, .005, p.trim, head);
+      ring(sign*.112, 1.548, .038, .019, .004, p.trim, head);
+      ellipsoid(sign*.045, 1.666, .113, .0078, .0092, .006, '#a65d1e', head, 7, 5);
+      ellipsoid(sign*.045, 1.666, .117, .0039, .0073, .004, '#271c1f', head, 6, 4);
+    }
+    piping([[.035, 1.637, .125], [.053, 1.627, .116], [.075, 1.608, .099], [.076, 1.583, .086]], .0039, '#bb7547', head, 'markings');
+    piping([[.052, 1.625, .117], [.077, 1.634, .100], [.09, 1.64, .083]], .0034, '#bb7547', head, 'markings');
+    piping([[-.035, 1.508, -.081], [0, 1.489, -.104], [.034, 1.510, -.081]], .005, '#d6a056', 'neck_01', 'markings');
     collar(p.accent);
     straps('#8b6842');
     clock(.099, 1.362, .152, .049, chest);
     tunic('#3f4149', .575, .229);
-    tunic('#2d4158', .571, .091, .194);
+    tunic('#223556', .571, .091, .194);
     cloth([[-.198, 1.43, -.109], [.195, 1.423, -.108], [.22, .546, -.163],
-      [.151, .38, -.205], [-.183, .695, -.167]], '#752d32', ({ x, y }) => y > .97 ? torso({ y }) : skirt({ x, y }));
+      [.151, .38, -.205], [-.183, .695, -.167]], '#752d32', ({ x, y }) => y > .97 ? torso({ y }) : skirt({ x, y }), .014, 'cape');
     cloth([[-.11, 1.394, -.128], [.131, 1.391, -.136], [.133, .68, -.183],
-      [-.011, .508, -.209], [-.132, .734, -.177]], p.accent, ({ x, y }) => y > .97 ? torso({ y }) : skirt({ x, y }));
+      [-.011, .508, -.209], [-.132, .734, -.177]], p.accent, ({ x, y }) => y > .97 ? torso({ y }) : skirt({ x, y }), .014, 'cape');
     for (const sign of [-1, 1]) {
       piping([[sign*.056, .903, .152], [sign*.074, .744, .192], [sign*.044, .632, .218]], .008, p.trim, skirt);
+      const cuff = `lowerarm_${sign > 0 ? 'l' : 'r'}`;
+      piping([[sign*.565, 1.451, -.002], [sign*.611, 1.468, -.007], [sign*.658, 1.452, -.007]], .007, p.trim, cuff, true);
+      box(sign*.09, .347, .065, .073, .038, .025, p.trim, `calf_${sign > 0 ? 'l' : 'r'}`, 0, true);
     }
-    piping([[.128, .861, -.194], [.129, .695, -.2], [.148, .484, -.213]], .01, p.trim, skirt);
+    piping([[.128, .861, -.194], [.129, .695, -.2], [.148, .484, -.213]], .01, p.trim, skirt, 'capeTrim');
+    const cloakRing = new T.TorusGeometry(.077, .0039, 5, 24).translate(.018, .76, -.221);
+    add(cloakRing, '#d4a350', skirt, 'capeTrim');
+    piping([[-.024, .8, -.223], [.052, .8, -.223], [-.024, .721, -.227], [.052, .721, -.227], [-.024, .8, -.223]], .0037, p.trim, skirt, 'capeTrim');
+    piping([[.018, .869, -.213], [.018, .836, -.223], [.018, .665, -.228], [.018, .642, -.221]], .0042, '#b88445', skirt, 'capeTrim');
     pouch(.178, .835, .089, .85);
+    pouch(-.193, .822, -.038, 1.19);
+    clock(.106, .924, .143, .045, hips);
+    const vialX = .212;
+    const vialZ = -.075;
+    bar([vialX, .754, vialZ], [vialX, .819, vialZ], .035, .014, '#ac67e1', hips, 8, 'essence');
+    bar([vialX, .819, vialZ], [vialX, .882, vialZ], .014, .035, '#c78bff', hips, 8, 'essence');
+    for (const y of [.748, .882]) bar([vialX, y, vialZ], [vialX, y+.02, vialZ], .042, .038, p.trim, hips, 8, true);
+    for (const sign of [-1, 1]) {
+      bar([vialX+sign*.031, .766, vialZ], [vialX+sign*.031, .887, vialZ], .006, .006, p.trim, hips, 5, true);
+    }
     bar([-.155, 1.073, -.09], [-.36, .445, -.122], .023, .04, leather, hips, 6);
     bar([-.158, 1.073, -.09], [-.124, 1.177, -.09], .027, .021, '#594034', hips, 6);
     finish('Martheous');
@@ -441,23 +480,35 @@ function buildCharacter(role, p, rig, skeleton) {
     sword.name = 'DrawnBlade';
     sword.position.set(-.018, .104, .035);
     sword.rotation.set(Math.PI / 2, 0, .1);
-    const steel = new T.MeshStandardMaterial({ color: '#adaca8', roughness: .33, metalness: .57 });
+    const steel = new T.MeshStandardMaterial({ color: '#eee3c0', roughness: .29, metalness: .5 });
     const bronze = new T.MeshStandardMaterial({ color: p.trim, roughness: .45, metalness: .42 });
-    const blade = new T.Mesh(new T.CylinderGeometry(.005, .043, .53, 4).scale(1, 1, .36), steel);
-    blade.position.y = .343;
-    const crossguard = new T.Mesh(new T.BoxGeometry(.144, .024, .036), bronze);
+    const blade = new T.Mesh(new T.CylinderGeometry(.002, .059, .68, 4).scale(1, 1, .38), steel);
+    blade.position.y = .419;
+    const fuller = new T.Mesh(new T.CylinderGeometry(.002, .017, .49, 4).scale(1, 1, .27), bronze);
+    fuller.position.set(0, .351, .023);
+    const crossguard = new T.Mesh(new T.TorusGeometry(.073, .012, 7, 20, Math.PI), bronze);
     crossguard.position.y = .072;
+    crossguard.rotation.z = Math.PI;
+    const gem = new T.Mesh(new T.OctahedronGeometry(.031), new T.MeshStandardMaterial({
+      name: 'Time energy Timeblade', color: '#ad6ce6', emissive: '#914ef0', emissiveIntensity: .27,
+    }));
+    gem.position.y = .075;
     const grip = new T.Mesh(new T.CylinderGeometry(.019, .021, .128, 6), new T.MeshStandardMaterial({ color: leather }));
-    sword.add(blade, crossguard, grip);
+    const pommel = new T.Mesh(new T.CylinderGeometry(.024, .031, .027, 8), bronze);
+    pommel.position.y = -.07;
+    sword.add(blade, fuller, crossguard, gem, grip, pommel);
     rig.getObjectByName('hand_r').add(sword);
   }
 
   function finish(name) {
-    for (const [material, isMetal] of [[main, false], [metal, true]]) {
+    const finishes = [[main, false], [metal, true], [markings, 'markings'], [essence, 'essence'], [main, 'cape'], [metal, 'capeTrim']];
+    for (const [material, isMetal] of finishes) {
       const meshes = parts.filter((part) => part.isMetal === isMetal).map((part) => part.geometry);
       if (meshes.length === 0) continue;
       const mesh = new T.SkinnedMesh(mergeVertices(mergeGeometries(meshes)), material);
-      mesh.name = `${name} ${material.name}`;
+      const capePreview = isMetal === 'cape' || isMetal === 'capeTrim';
+      mesh.name = `${name} ${capePreview ? isMetal : material.name}`;
+      if (capePreview) mesh.userData.capePreview = true;
       group.add(mesh);
       mesh.bind(skeleton, new T.Matrix4());
     }

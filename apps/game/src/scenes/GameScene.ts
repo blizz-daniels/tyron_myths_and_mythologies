@@ -4,9 +4,13 @@ import { EcsWorld } from '@tyron/engine/ecs/World';
 import type { InputManager } from '@tyron/engine/input/Input';
 import type { GameSettings, PlayerSnapshot } from '@tyron/shared/types';
 import { ThirdPersonCamera } from '../camera/ThirdPersonCamera';
+import type { CombatMove } from '../gameplay/CombatMoves';
+import type { Footfall } from '../gameplay/FootfallClock';
+import type { NexusRole } from '../gameplay/NexusCharacter';
 import { PLAYER_CAPSULE_HALF_SEGMENT, PLAYER_CAPSULE_RADIUS, PLAYER_FOOT_OFFSET, PlayerController } from '../gameplay/PlayerController';
 import { TerrainSystem } from './TerrainSystem';
 import { Village, type Interactable } from './Village';
+import { WorldEffects } from './WorldEffects';
 
 export interface SceneUpdate {
   health: number;
@@ -17,6 +21,12 @@ export interface SceneUpdate {
   entityCount: number;
   chunks: number;
   questStage: number;
+  freezeCooldown: number;
+  footstep?: Footfall & { surface: 'grass' | 'stone' };
+  voice?: NexusRole;
+  releasedMove?: CombatMove;
+  enemyHealth?: number;
+  enemyFrozen: boolean;
 }
 
 export class GameScene {
@@ -27,16 +37,17 @@ export class GameScene {
   public readonly village: Village;
   public readonly player: PlayerController;
   public readonly camera = new ThirdPersonCamera();
+  private readonly effects = new WorldEffects(this.scene);
   private readonly cameraProbe = new RAPIER.Ball(.3);
   private readonly identity = new THREE.Quaternion();
   private questStage = 0;
   private lastInteraction?: Interactable;
 
   public constructor(startSnapshot?: PlayerSnapshot) {
-    this.scene.background = new THREE.Color(0x87a4a0);
-    this.scene.fog = new THREE.FogExp2(0x87a4a0, .0105);
-    this.scene.add(new THREE.HemisphereLight(0xaecbcb, 0x27352e, 1.65));
-    const sunlight = new THREE.DirectionalLight(0xffebc0, 2.7);
+    this.scene.background = new THREE.Color(0xb8d8e4);
+    this.scene.fog = new THREE.FogExp2(0xb8d8e4, .012);
+    this.scene.add(new THREE.HemisphereLight(0xc4e5ff, 0x677467, 1.7));
+    const sunlight = new THREE.DirectionalLight(0xffe3a9, 2.55);
     sunlight.position.set(-45, 75, 30);
     sunlight.castShadow = true;
     sunlight.shadow.mapSize.set(1024, 1024);
@@ -52,6 +63,10 @@ export class GameScene {
     this.player = new PlayerController(this.physics, RAPIER, start);
     this.player.health = startSnapshot?.health ?? 100;
     this.player.stamina = startSnapshot?.stamina ?? 100;
+    if (startSnapshot?.collectedItems.includes('developer_test:scrap-core')) {
+      this.questStage = 2;
+      this.village.defeatEnemy();
+    }
     this.player.visual.rotation.y = this.camera.yaw + Math.PI;
     this.scene.add(this.player.visual);
     this.world.add(this.world.createEntity(), 'player', { persistent: true });
@@ -63,22 +78,40 @@ export class GameScene {
   public simulate(delta: number, input: InputManager): SceneUpdate {
     this.physics.integrationParameters.dt = delta;
     this.physics.step();
-    this.player.update(delta, input, this.camera.yaw);
-    this.player.syncVisual();
+    const action = this.player.update(delta, input, this.camera.yaw);
+    this.player.syncVisual(delta);
     const playerPosition = this.player.position;
     this.terrain.update(playerPosition);
     this.lastInteraction = this.village.nearest(playerPosition);
     let interactionMessage: string | undefined;
+    let voice: NexusRole | undefined;
     if (input.consumePressed('interact') && this.lastInteraction) {
       if (this.lastInteraction.id === 'guide') this.questStage = Math.max(1, this.questStage);
       interactionMessage = this.village.interact(this.lastInteraction, playerPosition);
+      voice = this.lastInteraction.voice;
       this.player.faceInteraction(this.lastInteraction.position);
     }
     this.village.update(delta);
-    if (input.consumePressed('attack') && this.player.beginAttack() && this.village.damageEnemy(playerPosition)) this.questStage = Math.max(2, this.questStage);
+    if (action.releasedMove === 'freeze') {
+      this.village.freezeEnemy(playerPosition);
+      this.effects.freeze(this.player.visual.position);
+    } else if (action.releasedMove) {
+      const yaw = this.player.visual.rotation.y;
+      this.effects.sweep(action.releasedMove, this.player.visual.position, yaw);
+      if (this.village.strikeEnemy(action.releasedMove, playerPosition, yaw, this.player.body)) this.questStage = Math.max(2, this.questStage);
+    }
+    this.effects.update(delta, playerPosition, this.terrainHeight);
     if (this.village.updateEnemy(delta, playerPosition)) this.player.takeDamage(7);
     if (this.player.health <= 0) this.player.respawn(this.groundSpawn(-16, -7));
-    return this.state(interactionMessage);
+    const surface = this.player.visual.position.y > this.terrain.getHeight(playerPosition.x, playerPosition.z) + .24 ? 'stone' : 'grass';
+    const footstep = action.footstep ? { ...action.footstep, surface } as const : undefined;
+    return {
+      health: this.player.health, stamina: this.player.stamina, position: this.player.position,
+      interaction: this.lastInteraction?.label, interactionMessage, entityCount: this.world.count, chunks: this.terrain.loadedChunkCount,
+      questStage: this.questStage, freezeCooldown: this.player.freezeCooldown, footstep, voice, releasedMove: action.releasedMove,
+      enemyHealth: this.village.enemyHealth > 0 && playerPosition.distanceTo(this.village.enemy.position) < 9 ? this.village.enemyHealth : undefined,
+      enemyFrozen: this.village.isEnemyFrozen,
+    };
   }
 
   public render(delta: number, input: InputManager, settings: GameSettings): void {
@@ -92,6 +125,7 @@ export class GameScene {
 
   public dispose(): void {
     this.village.dispose();
+    this.effects.dispose();
     this.terrain.dispose();
     this.scene.remove(this.player.visual);
     this.player.dispose();
@@ -128,8 +162,4 @@ export class GameScene {
     return hit?.time_of_impact ?? 1;
   };
 
-  private state(interactionMessage?: string): SceneUpdate {
-    const position = this.player.position;
-    return { health: this.player.health, stamina: this.player.stamina, position, interaction: this.lastInteraction?.label, interactionMessage, entityCount: this.world.count, chunks: this.terrain.loadedChunkCount, questStage: this.questStage };
-  }
 }

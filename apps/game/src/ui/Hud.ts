@@ -1,86 +1,171 @@
 import type { GameSettings } from '@tyron/shared/types';
+import { freezeTime, SCRAP_CREATURE_HEALTH } from '../gameplay/CombatMoves';
+import type { SceneUpdate } from '../scenes/GameScene';
 
-export interface HudState {
-  health: number;
-  stamina: number;
-  position: { x: number; z: number };
-  nearestInteraction?: string;
-  entityCount: number;
-  loadedChunks: number;
-  fps: number;
-  questStage: number;
+interface MenuActions {
+  newGame: () => void;
+  continueGame: () => void;
+  resume: () => void;
+  pause: () => void;
+  save: () => void;
+  previewAudio: () => void;
+  settingsChanged: (settings: Partial<GameSettings>) => void;
 }
+
+const controls = [
+  ['W A S D', 'Move'], ['Mouse', 'Look after clicking the viewport'], ['Scroll', 'Camera distance'],
+  ['Shift', 'Sprint'], ['Space', 'Jump'], ['Q', 'Dodge'],
+  ['Click / J', 'Timeblade slash'], ['R', 'Heavy Timeblade cut'], ['E', 'Freeze Time'],
+  ['F', 'Interact'], ['P', 'Save journey'], ['Esc', 'Pause'],
+];
 
 export class Hud {
   private readonly root: HTMLElement;
   private readonly menu: HTMLElement;
+  private readonly menuContent: HTMLElement;
   private readonly status: HTMLElement;
   private readonly message: HTMLElement;
-  private onNewGame?: () => void;
-  private onContinue?: () => void;
-  private onSettings?: (settings: Partial<GameSettings>) => void;
+  private actions?: MenuActions;
+  private returnFocus?: HTMLElement;
   private messageTimer = 0;
+  private busy = false;
+  private hasSave = false;
+  private panel: 'settings' | 'controls' | undefined;
 
   public constructor(host: HTMLElement) {
     this.root = document.createElement('div');
     this.root.className = 'hud hidden';
     this.root.innerHTML = `
-      <section class="vitals" aria-label="Player status">
-        <div><span>VITALITY</span><i class="bar health"><b></b></i></div>
-        <div><span>STAMINA</span><i class="bar stamina"><b></b></i></div>
+      <section class="vitals" aria-label="Martheous's status">
+        <div><span>Vitality</span><div class="bar health"><b></b></div></div>
+        <div><span>Stamina</span><div class="bar stamina"><b></b></div></div>
       </section>
-      <section class="quest"><small>DEVELOPER TEST QUEST</small><strong>First Steps Beyond</strong><p></p></section>
-      <section class="minimap"><div class="compass">N</div><small>VILLAGE OF NEXUS</small></section>
-      <section class="diagnostics"></section>
+      <section class="quest"><strong>First Steps Beyond</strong><p></p></section>
+      <section class="enemy hidden"><div><strong>Scrap-creature</strong><span></span></div><div class="bar enemy-health"><b></b></div></section>
+      <div class="crosshair" aria-hidden="true"></div>
       <div class="interaction hidden"></div>
-      <div class="crosshair">+</div>
-      <div class="toast" role="status"></div>`;
+      <div class="toast" role="status"></div>
+      <div class="combat-hints">
+        <span><kbd>J</kbd> Slash</span>
+        <span><kbd>R</kbd> Heavy cut</span>
+        <span class="freeze-hint"><kbd>E</kbd> <span>Freeze Time</span><i aria-hidden="true"></i></span>
+      </div>
+      <button class="pause-button" type="button" aria-label="Pause game">Pause <kbd>Esc</kbd></button>`;
     this.menu = document.createElement('section');
     this.menu.className = 'menu-overlay';
+    this.menu.dataset.mode = 'title';
+    this.menu.setAttribute('aria-label', 'Tyron menu');
     this.menu.innerHTML = `
-      <div class="menu-panel">
-        <p class="eyebrow">TYRON ENGINE // VERTICAL SLICE</p>
-        <h1>TYRON<span>:</span><br>MYTHS &amp; MYTHOLOGIES</h1>
-        <p class="menu-copy">A non-canonical playable prototype of the isolated village and the dangerous world beyond its wall.</p>
-        <div class="menu-actions">
-          <button data-action="new">Begin new journey</button>
-          <button data-action="continue" class="secondary">Continue local save</button>
+      <main class="menu-content">
+        <header class="title-brand">
+          <div class="title-emblem" aria-hidden="true"><i></i></div>
+          <h1>Tyron <span>Myths &amp; Mythologies</span></h1>
+        </header>
+        <div class="menu-home">
+          <h2 class="pause-title">Journey paused</h2>
+          <nav class="menu-actions" aria-label="Journey options">
+            <button type="button" data-action="new" class="primary"><span>Begin new journey</span><span aria-hidden="true">→</span></button>
+            <button type="button" data-action="resume" class="primary paused-only"><span>Resume journey</span><span aria-hidden="true">→</span></button>
+            <button type="button" data-action="continue" class="title-only">Continue journey</button>
+            <button type="button" data-action="save" class="paused-only">Save journey</button>
+            <button type="button" data-action="settings">Settings</button>
+            <button type="button" data-action="controls">Controls</button>
+          </nav>
+          <p class="menu-status" role="status"></p>
         </div>
-        <p class="controls">Click to capture camera · WASD move · Shift sprint · Space jump · Q dodge · F interact · click attack · P save · Esc pause</p>
-      </div>`;
+        <section class="menu-detail hidden" data-view="settings" aria-labelledby="settings-heading">
+          <h2 id="settings-heading">Settings</h2>
+          <label><span>Master volume <output></output></span><input data-setting="masterVolume" type="range" min="0" max="100" step="5"></label>
+          <label><span>Camera sensitivity <output></output></span><input data-setting="cameraSensitivity" type="range" min=".3" max="2.5" step=".1"></label>
+          <label><span>Render scale <output></output></span><input data-setting="pixelScale" type="range" min="1" max="4" step="1"></label>
+          <label><span>View distance <output></output></span><input data-setting="renderDistance" type="range" min="1" max="3" step="1"></label>
+          <div class="detail-actions"><button type="button" data-action="back">← Back</button><button type="button" data-action="preview">Test sound</button></div>
+        </section>
+        <section class="menu-detail hidden" data-view="controls" aria-labelledby="controls-heading">
+          <h2 id="controls-heading">Controls</h2>
+          <dl class="controls-list">${controls.map(([key, action]) => `<div><dt><kbd>${key}</kbd></dt><dd>${action}</dd></div>`).join('')}</dl>
+          <div class="detail-actions"><button type="button" data-action="back">← Back</button></div>
+        </section>
+      </main>`;
     host.append(this.root, this.menu);
-    this.status = this.root.querySelector('.diagnostics')!;
+    this.menuContent = this.menu.querySelector('.menu-content')!;
+    this.status = this.menu.querySelector('.menu-status')!;
     this.message = this.root.querySelector('.toast')!;
-    this.menu.querySelector('[data-action="new"]')!.addEventListener('click', () => this.onNewGame?.());
-    this.menu.querySelector('[data-action="continue"]')!.addEventListener('click', () => this.onContinue?.());
+    this.root.querySelector('.pause-button')!.addEventListener('click', () => this.actions?.pause());
+    this.menu.addEventListener('click', this.onMenuClick);
+    for (const input of this.menu.querySelectorAll<HTMLInputElement>('[data-setting]')) {
+      input.addEventListener('input', () => {
+        const setting = input.dataset.setting as keyof GameSettings;
+        const value = input.valueAsNumber;
+        this.writeSetting(input);
+        this.actions?.settingsChanged({ [setting]: setting === 'masterVolume' ? value / 100 : value });
+      });
+    }
+    this.refreshMenu();
   }
 
-  public bind(actions: {
-    newGame: () => void;
-    continueGame: () => void;
-    settingsChanged: (settings: Partial<GameSettings>) => void;
-  }): void {
-    this.onNewGame = actions.newGame;
-    this.onContinue = actions.continueGame;
-    this.onSettings = actions.settingsChanged;
+  public bind(actions: MenuActions): void { this.actions = actions; }
+
+  public applySettings(settings: GameSettings): void {
+    for (const input of this.menu.querySelectorAll<HTMLInputElement>('[data-setting]')) {
+      const setting = input.dataset.setting as keyof GameSettings;
+      input.valueAsNumber = settings[setting] * (setting === 'masterVolume' ? 100 : 1);
+      this.writeSetting(input);
+    }
   }
 
-  public start(): void { this.menu.classList.add('hidden'); this.root.classList.remove('hidden'); }
-  public showMenu(): void { this.menu.classList.remove('hidden'); document.exitPointerLock(); }
-  public hideMenu(): void { this.menu.classList.add('hidden'); }
+  public setSaveAvailable(available: boolean): void {
+    this.hasSave = available;
+    this.refreshMenu();
+  }
 
-  public update(state: HudState): void {
+  public setBusy(busy: boolean): void {
+    this.busy = busy;
+    this.refreshMenu();
+  }
+
+  public setMenuStatus(message: string): void { this.status.textContent = message; }
+
+  public start(): void {
+    this.menu.classList.add('hidden');
+    this.root.classList.remove('hidden');
+  }
+
+  public showPause(): void {
+    this.menu.dataset.mode = 'pause';
+    this.closePanel();
+    this.root.classList.add('hidden');
+    this.menu.classList.remove('hidden');
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.menu.querySelector<HTMLButtonElement>('[data-action="resume"]')?.focus();
+  }
+
+  public closePanel(): boolean {
+    if (!this.panel) return false;
+    this.panel = undefined;
+    for (const page of this.menu.querySelectorAll('[data-view]')) page.classList.add('hidden');
+    this.menu.querySelector('.menu-home')!.classList.remove('hidden');
+    this.menuContent.classList.remove('showing-detail');
+    this.returnFocus?.focus();
+    return true;
+  }
+
+  public update(state: SceneUpdate): void {
     this.setBar('.health b', state.health);
     this.setBar('.stamina b', state.stamina);
     this.root.querySelector('.quest p')!.textContent = state.questStage === 0
-      ? 'Find and speak to the village elder.'
-      : state.questStage === 1
-        ? 'Defeat a scrap-creature beyond the eastern gate.'
-        : 'Test quest complete. Keep exploring the developer region.';
+      ? 'Speak with the village elder.'
+      : state.questStage === 1 ? 'Defeat the scrap-creature beyond the east gate.' : 'Quest complete. The scrap-core is yours.';
     const prompt = this.root.querySelector('.interaction')!;
-    prompt.textContent = state.nearestInteraction ? `[F] ${state.nearestInteraction}` : '';
-    prompt.classList.toggle('hidden', !state.nearestInteraction);
-    this.status.textContent = `FPS ${state.fps.toFixed(0)} · ENTITIES ${state.entityCount} · CHUNKS ${state.loadedChunks} · ${state.position.x.toFixed(0)}, ${state.position.z.toFixed(0)}`;
+    prompt.textContent = state.interaction ? `[F] ${state.interaction}` : '';
+    prompt.classList.toggle('hidden', !state.interaction);
+    const enemy = this.root.querySelector('.enemy')!;
+    enemy.classList.toggle('hidden', state.enemyHealth === undefined);
+    enemy.querySelector('span')!.textContent = state.enemyFrozen ? 'Frozen' : '';
+    this.setBar('.enemy-health b', (state.enemyHealth ?? 0) / SCRAP_CREATURE_HEALTH * 100);
+    const special = this.root.querySelector<HTMLElement>('.freeze-hint')!;
+    special.querySelector('span')!.textContent = state.freezeCooldown > 0 ? `Freeze Time · ${Math.ceil(state.freezeCooldown)}s` : 'Freeze Time';
+    special.style.setProperty('--charge', `${(1 - state.freezeCooldown / freezeTime.cooldown) * 100}%`);
   }
 
   public toast(text: string, duration = 3_300): void {
@@ -90,26 +175,55 @@ export class Hud {
     this.messageTimer = window.setTimeout(() => this.message.classList.remove('visible'), duration);
   }
 
-  public createSettings(settings: GameSettings): void {
-    const opener = document.createElement('button');
-    opener.className = 'settings-toggle';
-    opener.textContent = 'SETTINGS';
-    opener.addEventListener('click', () => this.showSettings(settings));
-    this.root.append(opener);
+  public dispose(): void {
+    window.clearTimeout(this.messageTimer);
+    this.root.remove();
+    this.menu.remove();
   }
 
-  private showSettings(settings: GameSettings): void {
-    const panel = document.createElement('section');
-    panel.className = 'settings-panel';
-    panel.innerHTML = `<strong>GRAPHICS SETTINGS</strong><label>Pixel scale <input type="range" min="1" max="4" value="${settings.pixelScale}"></label><label>Render distance <input type="range" min="1" max="3" value="${settings.renderDistance}"></label><button>Close</button>`;
-    const sliders = panel.querySelectorAll<HTMLInputElement>('input');
-    sliders[0].addEventListener('input', () => this.onSettings?.({ pixelScale: Number(sliders[0].value) as GameSettings['pixelScale'] }));
-    sliders[1].addEventListener('input', () => this.onSettings?.({ renderDistance: Number(sliders[1].value) as GameSettings['renderDistance'] }));
-    panel.querySelector('button')!.addEventListener('click', () => panel.remove());
-    this.root.append(panel);
+  private readonly onMenuClick = (event: MouseEvent): void => {
+    if (!(event.target instanceof Element)) return;
+    const button = event.target.closest<HTMLButtonElement>('button[data-action]');
+    if (!button || button.disabled) return;
+    switch (button.dataset.action) {
+      case 'new': this.actions?.newGame(); break;
+      case 'continue': this.actions?.continueGame(); break;
+      case 'resume': this.actions?.resume(); break;
+      case 'save': this.actions?.save(); break;
+      case 'preview': this.actions?.previewAudio(); break;
+      case 'settings': this.openPanel('settings', button); break;
+      case 'controls': this.openPanel('controls', button); break;
+      case 'back': this.closePanel(); break;
+    }
+  };
+
+  private openPanel(view: 'settings' | 'controls', button: HTMLElement): void {
+    this.panel = view;
+    this.returnFocus = button;
+    this.menu.querySelector('.menu-home')!.classList.add('hidden');
+    this.menuContent.classList.add('showing-detail');
+    const panel = this.menu.querySelector(`[data-view="${view}"]`)!;
+    panel.classList.remove('hidden');
+    panel.querySelector<HTMLElement>('input, button')?.focus();
+  }
+
+  private refreshMenu(): void {
+    for (const button of this.menu.querySelectorAll<HTMLButtonElement>('.menu-actions button')) {
+      button.disabled = this.busy || (button.dataset.action === 'continue' && !this.hasSave);
+    }
+    if (this.menu.dataset.mode === 'title') this.status.textContent = this.busy ? 'Preparing the valley…' : this.hasSave ? 'Local save available' : 'No local save yet';
+  }
+
+  private writeSetting(input: HTMLInputElement): void {
+    const output = input.closest('label')!.querySelector('output')!;
+    const value = input.valueAsNumber;
+    output.textContent = input.dataset.setting === 'masterVolume' ? `${value}%`
+      : input.dataset.setting === 'cameraSensitivity' ? `${value.toFixed(1)}×`
+        : input.dataset.setting === 'pixelScale' ? (value === 1 ? 'Native' : `1/${value}`)
+          : (['Near', 'Medium', 'Far'][value - 1] ?? 'Near');
   }
 
   private setBar(selector: string, amount: number): void {
-    (this.root.querySelector(selector) as HTMLElement).style.width = `${Math.max(0, Math.min(100, amount))}%`;
+    this.root.querySelector<HTMLElement>(selector)!.style.width = `${Math.max(0, Math.min(100, amount))}%`;
   }
 }
