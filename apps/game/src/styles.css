@@ -18,7 +18,7 @@ canvas { image-rendering: pixelated; outline: none; }
 .diagnostics { position:absolute; left:28px; bottom:24px; color:#bcb5a2; }
 .interaction { position:absolute; left:50%; bottom:23%; transform:translateX(-50%); padding:8px 13px; background:#0c1015d9; border:1px solid #9a8454; font-size:12px; letter-spacing:.08em; }
 .crosshair { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); color:#dcc27d; font-size:20px; }
-.toast { position:absolute; left:50%; bottom:15%; transform:translate(-50%, 8px); padding:10px 16px; color:#f0e3b4; opacity:0; background:#111820e8; border-left:2px solid #c69a3d; transition:.25s; font-size:12px; }.toast.visible { opacity:1; transform:translate(-50%,0); }
+.toast { position:absolute; left:50%; bottom:15%; width:max-content; max-width:min(560px, calc(100% - 32px)); transform:translate(-50%, 8px); padding:10px 16px; color:#f0e3b4; opacity:0; background:#111820e8; border-left:2px solid #c69a3d; transition:.25s; font-size:12px; line-height:1.5; }.toast.visible { opacity:1; transform:translate(-50%,0); }
 .menu-overlay { position:fixed; z-index:2; inset:0; display:grid; place-items:center; background:radial-gradient(circle at 45% 45%, #1a2828ad, #080b0fe8 70%), linear-gradient(120deg,#0008,#15121088); }
 .menu-panel { width:min(620px, calc(100vw - 48px)); padding:clamp(32px,8vw,70px); border:1px solid #8e7649; background:linear-gradient(125deg,#111b20ed,#0c0e12ed); box-shadow:0 0 60px #000b; }
 .eyebrow { color:#c8a65b; font-size:10px; letter-spacing:.18em; }.menu-panel h1 { margin:10px 0; font: clamp(26px,5vw,46px)/1.12 Georgia, serif; letter-spacing:.05em; }.menu-panel h1 span { color:#cba351; }.menu-copy { max-width:450px; color:#c9c2af; line-height:1.55; }

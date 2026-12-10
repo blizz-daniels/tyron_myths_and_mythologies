@@ -30,7 +30,7 @@ export class Hud {
         <div><span>STAMINA</span><i class="bar stamina"><b></b></i></div>
       </section>
       <section class="quest"><small>DEVELOPER TEST QUEST</small><strong>First Steps Beyond</strong><p></p></section>
-      <section class="minimap"><div class="compass">N</div><small>WALLED VALLEY</small></section>
+      <section class="minimap"><div class="compass">N</div><small>VILLAGE OF NEXUS</small></section>
       <section class="diagnostics"></section>
       <div class="interaction hidden"></div>
       <div class="crosshair">+</div>
@@ -73,7 +73,7 @@ export class Hud {
     this.setBar('.health b', state.health);
     this.setBar('.stamina b', state.stamina);
     this.root.querySelector('.quest p')!.textContent = state.questStage === 0
-      ? 'Find and speak to the village guide.'
+      ? 'Find and speak to the village elder.'
       : state.questStage === 1
         ? 'Defeat a scrap-creature beyond the eastern gate.'
         : 'Test quest complete. Keep exploring the developer region.';
@@ -83,11 +83,11 @@ export class Hud {
     this.status.textContent = `FPS ${state.fps.toFixed(0)} · ENTITIES ${state.entityCount} · CHUNKS ${state.loadedChunks} · ${state.position.x.toFixed(0)}, ${state.position.z.toFixed(0)}`;
   }
 
-  public toast(text: string): void {
+  public toast(text: string, duration = 3_300): void {
     window.clearTimeout(this.messageTimer);
     this.message.textContent = text;
     this.message.classList.add('visible');
-    this.messageTimer = window.setTimeout(() => this.message.classList.remove('visible'), 3_300);
+    this.messageTimer = window.setTimeout(() => this.message.classList.remove('visible'), duration);
   }
 
   public createSettings(settings: GameSettings): void {

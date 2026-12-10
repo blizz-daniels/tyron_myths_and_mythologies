@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { hashCoordinates, SeededRandom } from '@tyron/shared/random';
 import { STARTING_WORLD } from '@tyron/shared/world';
+import { createTerrainSurface, TERRAIN_TILE_SIZE } from './TerrainSurface';
 
 interface TerrainChunk {
   mesh: THREE.Mesh;
@@ -9,14 +10,21 @@ interface TerrainChunk {
   body: RAPIER.RigidBody;
 }
 
-const TERRAIN_MATERIAL = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
 const TREE_TRUNK = new THREE.MeshStandardMaterial({ color: 0x5b4230, flatShading: true });
 const TREE_LEAVES = new THREE.MeshStandardMaterial({ color: 0x31583d, flatShading: true });
+
+function distanceToPath(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const t = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+  return Math.hypot(x - (ax + t * dx), z - (az + t * dz));
+}
 
 export class TerrainSystem {
   private readonly chunks = new Map<string, TerrainChunk>();
   private readonly chunkSize = STARTING_WORLD.chunkSize;
   private readonly segments = 32;
+  private readonly surface = createTerrainSurface();
   private streamRadius = 1;
 
   public constructor(
@@ -52,8 +60,19 @@ export class TerrainSystem {
   }
 
   public getHeight(x: number, z: number): number {
-    // The starter world uses a deterministic generated grayscale height field. The same
-    // sampler is the fallback when no authored image heightmap is registered.
+    // Sample the same triangle as the render mesh and heightfield between grid vertices.
+    const step = this.chunkSize / this.segments;
+    const left = Math.floor(x / step) * step;
+    const top = Math.floor(z / step) * step;
+    const u = (x - left) / step;
+    const v = (z - top) / step;
+    const b = this.sampleHeight(left + step, top);
+    const c = this.sampleHeight(left, top + step);
+    if (u + v <= 1) return this.sampleHeight(left, top) * (1 - u - v) + b * u + c * v;
+    return this.sampleHeight(left + step, top + step) * (u + v - 1) + b * (1 - v) + c * (1 - u);
+  }
+
+  private sampleHeight(x: number, z: number): number {
     const broad = Math.sin(x * 0.022) * 2.8 + Math.cos(z * 0.018) * 2.2;
     const detail = Math.sin((x + z) * 0.09) * 0.48 + Math.cos((x - z) * 0.071) * 0.35;
     const valley = Math.max(0, 5.2 - Math.hypot(x * 0.042, z * 0.042)) * -0.45;
@@ -70,6 +89,7 @@ export class TerrainSystem {
       this.physics.removeRigidBody(chunk.body);
     }
     this.chunks.clear();
+    this.surface.dispose();
   }
 
   private createChunk(chunkX: number, chunkZ: number): TerrainChunk {
@@ -78,6 +98,8 @@ export class TerrainSystem {
     const vertexSide = this.segments + 1;
     const positions = new Float32Array(vertexSide * vertexSide * 3);
     const colors = new Float32Array(vertexSide * vertexSide * 3);
+    const uvs = new Float32Array(vertexSide * vertexSide * 2);
+    const cover = new Float32Array(vertexSide * vertexSide);
     // Three.js is filled row-major (z then x); Rapier's heightfield API expects
     // the same samples in column-major order (x then z).
     const physicsHeights = new Float32Array(vertexSide * vertexSide);
@@ -89,13 +111,15 @@ export class TerrainSystem {
         const index = z * vertexSide + x;
         const worldX = originX + x / this.segments * size;
         const worldZ = originZ + z / this.segments * size;
-        const height = this.getHeight(worldX, worldZ);
+        const height = this.sampleHeight(worldX, worldZ);
         physicsHeights[x * vertexSide + z] = height;
         positions[index * 3] = x / this.segments * size - half;
         positions[index * 3 + 1] = height;
         positions[index * 3 + 2] = z / this.segments * size - half;
-        const colour = this.terrainColor(worldX, worldZ, height);
-        colors.set(colour, index * 3);
+        colors.set(this.terrainColor(worldX, worldZ, height), index * 3);
+        uvs[index * 2] = worldX / TERRAIN_TILE_SIZE;
+        uvs[index * 2 + 1] = worldZ / TERRAIN_TILE_SIZE;
+        cover[index] = this.grassCoverage(worldX, worldZ, height);
       }
     }
     for (let z = 0; z < this.segments; z += 1) {
@@ -107,22 +131,26 @@ export class TerrainSystem {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geometry.setAttribute('grassCoverage', new THREE.BufferAttribute(cover, 1));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
-    const mesh = new THREE.Mesh(geometry, TERRAIN_MATERIAL);
+    const mesh = new THREE.Mesh(geometry, this.surface.material);
     mesh.position.set(originX + half, 0, originZ + half);
     mesh.receiveShadow = true;
     mesh.name = `terrain:${chunkX}:${chunkZ}`;
     const body = this.physics.createRigidBody(this.rapier.RigidBodyDesc.fixed().setTranslation(originX + half, 0, originZ + half));
-    const collider = this.rapier.ColliderDesc.heightfield(this.segments, this.segments, physicsHeights, { x: size, y: 1, z: size });
+    const collider = this.rapier.ColliderDesc.heightfield(
+      this.segments, this.segments, physicsHeights, { x: size, y: 1, z: size }, this.rapier.HeightFieldFlags.FIX_INTERNAL_EDGES,
+    );
     collider.setFriction(1.2);
     this.physics.createCollider(collider, body);
-    const decorations = this.createDecorations(chunkX, chunkZ);
+    const decorations = this.createDecorations(chunkX, chunkZ, body);
     this.scene.add(mesh, decorations);
     return { mesh, decorations, body };
   }
 
-  private createDecorations(chunkX: number, chunkZ: number): THREE.Group {
+  private createDecorations(chunkX: number, chunkZ: number, body: RAPIER.RigidBody): THREE.Group {
     const group = new THREE.Group();
     const random = new SeededRandom(hashCoordinates(STARTING_WORLD.seed, chunkX, chunkZ));
     const originX = chunkX * this.chunkSize;
@@ -131,7 +159,7 @@ export class TerrainSystem {
       const x = originX + random.range(5, this.chunkSize - 5);
       const z = originZ + random.range(5, this.chunkSize - 5);
       // Preserve a clear village footprint and road to the east gate.
-      if (Math.abs(x) < 48 && Math.abs(z) < 42) continue;
+      if ((Math.abs(x) < 48 && Math.abs(z) < 42) || (x > 42 && x < 77 && Math.abs(z) < 4)) continue;
       const height = this.getHeight(x, z);
       const tree = new THREE.Group();
       const scale = random.range(0.65, 1.2);
@@ -142,19 +170,37 @@ export class TerrainSystem {
       tree.add(trunk, crown);
       tree.position.set(x, height, z);
       tree.rotation.y = random.range(0, Math.PI * 2);
-      tree.castShadow = true;
+      trunk.castShadow = true;
+      crown.castShadow = true;
       group.add(tree);
+      const trunkCollider = this.rapier.ColliderDesc.cylinder(1.1 * scale, .2 * scale)
+        .setTranslation(x - originX - this.chunkSize / 2, height + 1.1 * scale, z - originZ - this.chunkSize / 2);
+      this.physics.createCollider(trunkCollider, body);
     }
     return group;
   }
 
   private terrainColor(x: number, z: number, height: number): [number, number, number] {
-    const insideVillage = Math.abs(x) < 38 && Math.abs(z) < 33;
-    const road = Math.abs(z + 3) < 3 || (x > 20 && Math.abs(z - 3) < 4);
-    if (insideVillage && road) return [0.33, 0.30, 0.22];
-    if (height > 3) return [0.34, 0.37, 0.32];
-    if (height < -2.2) return [0.20, 0.32, 0.30];
-    return insideVillage ? [0.37, 0.42, 0.30] : [0.23, 0.40, 0.29];
+    const patch = .13 * Math.sin(x * .22 + Math.cos(z * .29)) * Math.cos(z * .21);
+    const moisture = THREE.MathUtils.smoothstep(height, -2.6, 2.5);
+    return [.71 + patch + moisture * .18, .84 + patch, .67 + patch + (1 - moisture) * .11];
+  }
+
+  private grassCoverage(x: number, z: number, height: number): number {
+    const mainRoad = Math.min(
+      distanceToPath(x, z, -30, -6, 16, -6),
+      distanceToPath(x, z, 16, -6, 41, 0),
+      distanceToPath(x, z, 41, 0, 74, 4),
+    );
+    const lanes = Math.min(
+      distanceToPath(x, z, -19, -20, -16, -6),
+      distanceToPath(x, z, 0, -13, 0, 13),
+      Math.abs(Math.hypot(x, z) - 5.9),
+    );
+    const edge = .25 * Math.sin(x * 1.13 + z * .37);
+    const roadCover = THREE.MathUtils.smoothstep(mainRoad + edge, 1.6, 4.4);
+    const laneCover = THREE.MathUtils.smoothstep(lanes + edge, .65, 2.5);
+    return Math.min(roadCover, laneCover, 1 - .4 * THREE.MathUtils.smoothstep(height, 3.2, 5));
   }
 
   private disposeDecorations(group: THREE.Group): void {

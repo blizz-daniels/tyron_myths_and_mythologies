@@ -1,26 +1,56 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
+import { NexusCharacter, type NexusRole } from '../gameplay/NexusCharacter';
+import { dwelling, fortifications, shrine, steamWorkshop, type StructureCollider } from './NexusLandmarks';
 
 export interface Interactable {
-  id: 'guide' | 'enemy';
+  id: string;
   label: string;
   position: THREE.Vector3;
   range: number;
+  message: string;
 }
 
-const stone = new THREE.MeshStandardMaterial({ color: 0x515159, roughness: 0.95, flatShading: true });
-const timber = new THREE.MeshStandardMaterial({ color: 0x6c4837, roughness: 1, flatShading: true });
-const plaster = new THREE.MeshStandardMaterial({ color: 0xa79879, roughness: 1, flatShading: true });
-const roof = new THREE.MeshStandardMaterial({ color: 0x5c3234, roughness: 1, flatShading: true });
-const brass = new THREE.MeshStandardMaterial({ color: 0xb38a3f, metalness: 0.55, roughness: 0.55, flatShading: true });
+interface Resident {
+  character: NexusCharacter;
+  interaction: Interactable;
+  homeYaw: number;
+  talkingFor: number;
+  repeatTalk: boolean;
+}
+
+const brass = new THREE.MeshStandardMaterial({ color: 0xb38a3f, metalness: .55, roughness: .55, flatShading: true });
+
+const residents = [
+  { role: 'elder', id: 'guide', title: 'Village elder', x: -10, z: -5, yaw: -1.85, scale: 1.12,
+    line: 'Elder: Beyond the east gate, a scrap-creature has been troubling travelers. Bring back its core.' },
+  { role: 'worker', id: 'worker', title: 'Young worker', x: -20, z: -11, yaw: 1.28, scale: 1.12,
+    line: 'Young worker: I keep the homes supplied. The workshop goes through more charcoal than all of them together.' },
+  { role: 'villager', id: 'villager', title: 'Villager with a basket', x: -15, z: .5, yaw: 2.73, scale: 1.06,
+    line: 'Villager: The market opens when the shrine catches the morning light. The ovens have been going since before dawn.' },
+  { role: 'mechanic', id: 'mechanic', title: 'Mechanic', x: -12.8, z: -18.4, yaw: .14, scale: 1.16,
+    line: 'Mechanic: Hear that hiss? That is the pressure valve. Give the brass wheel room to turn.' },
+  { role: 'merchant', id: 'merchant', title: 'Merchant', x: -3, z: 8.6, yaw: -2.28, scale: 1.17,
+    line: 'Merchant: Cloth, grain, and fittings. I can usually find whoever has the piece you need.' },
+  { role: 'guard', id: 'guard', title: 'Gate guard', x: 36, z: -2, yaw: -1.29, scale: 1.18,
+    line: 'Guard: The east gate is open. Keep to the road until you clear the wall.' },
+] satisfies ReadonlyArray<{ role: NexusRole; id: string; title: string; x: number; z: number; yaw: number; scale: number; line: string }>;
 
 export class Village {
   public readonly group = new THREE.Group();
-  public readonly interactables: Interactable[];
+  public readonly interactables: Interactable[] = [];
   public readonly enemy: THREE.Group;
   private readonly physicsBodies: RAPIER.RigidBody[] = [];
+  private readonly residents: Resident[] = [];
+  private readonly workshop = steamWorkshop();
+  private readonly shrine = shrine();
+  private readonly enemyInteraction: Interactable;
+  private readonly enemyCollider: RAPIER.Collider;
   private enemyAlive = true;
   private enemyAttackCooldown = 0;
+  private workshopActive = 0;
+  private shrineActive = 0;
+  private time = 0;
 
   public constructor(
     private readonly scene: THREE.Scene,
@@ -28,41 +58,96 @@ export class Village {
     private readonly rapier: typeof RAPIER,
     private readonly heightAt: (x: number, z: number) => number,
   ) {
-    this.group.name = 'prototype-walled-village';
-    this.buildWalls();
-    this.buildHouses();
-    this.buildNexusMarker();
-    this.addGuide();
+    this.group.name = 'nexus-village';
+    const walls = fortifications(this.heightAt);
+    this.placeStructure(walls.group, walls.colliders);
+    this.placeLandmarks();
+    this.addResidents();
     this.enemy = this.createEnemy();
     this.group.add(this.enemy);
+    const enemyBody = this.physics.createRigidBody(this.rapier.RigidBodyDesc.fixed().setTranslation(
+      this.enemy.position.x, this.enemy.position.y, this.enemy.position.z,
+    ));
+    this.enemyCollider = this.physics.createCollider(this.rapier.ColliderDesc.ball(.79), enemyBody);
+    this.physicsBodies.push(enemyBody);
     this.scene.add(this.group);
-    this.interactables = [
-      { id: 'guide', label: 'Speak with the village guide', position: new THREE.Vector3(-10, 0, -5), range: 3.2 },
-      { id: 'enemy', label: 'Challenge the scrap-creature', position: this.enemy.position, range: 3.4 },
-    ];
+    this.enemyInteraction = {
+      id: 'enemy', label: 'Inspect the scrap-creature', position: this.enemy.position, range: 3.4,
+      message: 'The scrap-creature turns toward you. Click to strike.',
+    };
+    this.interactables.push(this.enemyInteraction);
   }
 
   public nearest(position: THREE.Vector3): Interactable | undefined {
-    const guide = this.interactables[0];
-    if (position.distanceTo(guide.position) <= guide.range) return guide;
-    const enemy = this.interactables[1];
-    if (this.enemyAlive && position.distanceTo(enemy.position) <= enemy.range) return enemy;
-    return undefined;
+    let closest: Interactable | undefined;
+    let bestDistance = Infinity;
+    for (const target of this.interactables) {
+      if (target === this.enemyInteraction && !this.enemyAlive) continue;
+      if (Math.abs(position.y - target.position.y) > 2.3) continue;
+      const distance = Math.hypot(position.x - target.position.x, position.z - target.position.z);
+      if (distance > target.range || distance >= bestDistance) continue;
+      closest = target;
+      bestDistance = distance;
+    }
+    return closest;
+  }
+
+  public interact(target: Interactable, player: THREE.Vector3): string {
+    const resident = this.residents.find(({ interaction }) => interaction === target);
+    if (resident) {
+      const visual = resident.character.visual;
+      visual.rotation.y = Math.atan2(player.x - visual.position.x, player.z - visual.position.z);
+      resident.talkingFor = 2.95;
+      resident.character.play('talk', resident.repeatTalk, 1, true);
+    }
+    if (target.id === 'workshop') this.workshopActive = 4;
+    if (target.id === 'shrine') this.shrineActive = 4;
+    return target.message;
+  }
+
+  public update(delta: number): void {
+    for (const resident of this.residents) {
+      if (resident.talkingFor > 0) {
+        resident.talkingFor -= delta;
+        if (resident.talkingFor <= 0) resident.character.play('idle');
+      } else {
+        const rotation = resident.character.visual.rotation;
+        const difference = resident.homeYaw - rotation.y;
+        rotation.y += Math.atan2(Math.sin(difference), Math.cos(difference)) * Math.min(1, 5 * delta);
+      }
+      resident.character.update(delta);
+    }
+    this.time += delta;
+    this.workshopActive = Math.max(0, this.workshopActive - delta);
+    this.shrineActive = Math.max(0, this.shrineActive - delta);
+    this.workshop.gear.rotation.z -= delta * (this.workshopActive > 0 ? 1.6 : .34);
+    for (const [index, puff] of this.workshop.steam.entries()) {
+      const phase = (this.time * .33 + index / this.workshop.steam.length) % 1;
+      puff.position.set(2.16 + 1.2 * phase * phase, 7.18 + phase * 2.9, -1.82 + Math.sin(phase * 4) * .43);
+      puff.scale.setScalar(.23 + phase * .6);
+      (puff.material as THREE.MeshStandardMaterial).opacity = (1 - phase) * (this.workshopActive > 0 ? .62 : .37);
+    }
+    this.shrine.crystal.rotation.y += delta * (this.shrineActive > 0 ? 1.6 : .45);
+    this.shrine.crystal.position.y = 3.31 + Math.sin(this.time * 1.7) * .16;
+    this.shrine.crystal.material.emissiveIntensity = 1.5 + this.shrineActive * .41;
+    this.shrine.rings.rotation.y -= delta * (this.shrineActive > 0 ? 1.8 : .27);
   }
 
   public damageEnemy(origin: THREE.Vector3): boolean {
     if (!this.enemyAlive || origin.distanceTo(this.enemy.position) > 4) return false;
     this.enemyAlive = false;
+    this.enemyCollider.setEnabled(false);
     this.enemy.rotation.z = Math.PI / 2;
-    this.enemy.position.y = this.heightAt(this.enemy.position.x, this.enemy.position.z) + 0.45;
+    this.enemy.position.y = this.heightAt(this.enemy.position.x, this.enemy.position.z) + .45;
     return true;
   }
 
   public updateEnemy(delta: number, player: THREE.Vector3): boolean {
-    if (!this.enemyAlive || player.distanceTo(this.enemy.position) > 6) return false;
+    const distance = player.distanceTo(this.enemy.position);
+    if (!this.enemyAlive || distance > 6) return false;
     this.enemy.lookAt(player.x, this.enemy.position.y, player.z);
     this.enemyAttackCooldown -= delta;
-    if (this.enemyAttackCooldown > 0 || player.distanceTo(this.enemy.position) > 2.1) return false;
+    if (this.enemyAttackCooldown > 0 || distance > 2.1) return false;
     this.enemyAttackCooldown = 1.4;
     return true;
   }
@@ -70,64 +155,65 @@ export class Village {
   public dispose(): void {
     this.scene.remove(this.group);
     for (const body of this.physicsBodies) this.physics.removeRigidBody(body);
+    for (const { character } of this.residents) {
+      this.group.remove(character.visual);
+      character.dispose();
+    }
     this.group.traverse((node) => { if (node instanceof THREE.Mesh) node.geometry.dispose(); });
+    this.shrine.crystal.material.dispose();
+    for (const puff of this.workshop.steam) (puff.material as THREE.Material).dispose();
+    const hull = this.enemy.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+    hull.material.dispose();
   }
 
-  private buildWalls(): void {
-    const topY = 3.2;
-    const addWall = (x: number, z: number, width: number, depth: number): void => this.addSolid(x, z, width, 6, depth, topY, stone);
-    addWall(0, -36, 84, 2.7);
-    addWall(0, 36, 84, 2.7);
-    addWall(-42, 0, 2.7, 72);
-    addWall(42, -23, 2.7, 24);
-    addWall(42, 23, 2.7, 24);
-    for (const [x, z] of [[-40, -34], [-40, 34], [40, -34], [40, 34]] as const) {
-      this.addSolid(x, z, 6, 9, 6, 4.5, stone);
+  private placeLandmarks(): void {
+    for (const [x, z] of [[-28, -19], [-24, 17], [-2, 20], [16, -19], [18, 16], [-4, -21]]) {
+      const { group: home, colliders } = dwelling();
+      const yaw = Math.atan2(-x, -z);
+      home.position.set(x, this.heightAt(x, z), z);
+      home.rotation.y = yaw;
+      this.placeStructure(home, colliders);
+      const doorX = x + Math.sin(yaw) * 3.65;
+      const doorZ = z + Math.cos(yaw) * 3.65;
+      this.addLandmark('dwelling', 'Examine the village dwelling', doorX, doorZ, 2.1,
+        'Village dwelling: Oak beams, clay roof tiles, and a warm light through the shutters.');
     }
-    const gate = new THREE.Mesh(new THREE.BoxGeometry(2.2, 5, 15), timber);
-    gate.position.set(41.1, this.heightAt(41.1, 0) + 2.5, 0);
-    this.group.add(gate);
+
+    const workshop = this.workshop.group;
+    workshop.position.set(-18, this.heightAt(-18, -23), -23);
+    this.placeStructure(workshop, this.workshop.colliders);
+    this.addLandmark('workshop', 'Inspect the arcane steam workshop', -18, -18.9, 2.65,
+      'Arcane steam workshop: The pressure climbs, and the brass gear spins faster.');
+
+    const shrine = this.shrine.group;
+    shrine.position.y = this.heightAt(0, 0);
+    this.placeStructure(shrine, this.shrine.colliders);
+    this.addLandmark('shrine', 'Touch the Central Shrine of Nexus', 0, 0, 6.9,
+      'Central Shrine of Nexus: The crystal brightens, and the rings answer with a low hum.');
   }
 
-  private buildHouses(): void {
-    const houses: ReadonlyArray<readonly [number, number, number]> = [[-25, -19, 0], [-24, 17, 0], [-2, 20, 1], [16, -19, 1], [18, 16, 0], [-4, -21, 1]];
-    for (const [x, z, rotation] of houses) {
-      const baseY = this.heightAt(x, z);
-      const home = new THREE.Group();
-      const base = new THREE.Mesh(new THREE.BoxGeometry(8, 4.5, 6), plaster);
-      base.position.y = 2.25;
-      const beams = new THREE.Mesh(new THREE.BoxGeometry(8.25, 0.35, 6.25), timber);
-      beams.position.y = 4.3;
-      const top = new THREE.Mesh(new THREE.ConeGeometry(5.6, 3, 4), roof);
-      top.position.y = 6;
-      top.rotation.y = Math.PI / 4;
-      home.add(base, beams, top);
-      home.position.set(x, baseY, z);
-      home.rotation.y = rotation * Math.PI / 2;
-      home.traverse((node) => { if (node instanceof THREE.Mesh) { node.castShadow = true; node.receiveShadow = true; } });
-      this.group.add(home);
+  private addLandmark(id: string, label: string, x: number, z: number, range: number, message: string): void {
+    this.interactables.push({ id, label, position: new THREE.Vector3(x, this.heightAt(x, z) + 1.1, z), range, message });
+  }
+
+  private addResidents(): void {
+    for (const data of residents) {
+      const character = new NexusCharacter(data.role, data.scale);
+      const ground = this.heightAt(data.x, data.z);
+      character.visual.position.set(data.x, ground, data.z);
+      character.visual.rotation.y = data.yaw;
+      this.group.add(character.visual);
+      const body = this.physics.createRigidBody(this.rapier.RigidBodyDesc.fixed().setTranslation(data.x, ground + .93 * data.scale, data.z));
+      this.physics.createCollider(this.rapier.ColliderDesc.capsule(.62 * data.scale, .31 * data.scale), body);
+      this.physicsBodies.push(body);
+      const interaction: Interactable = {
+        id: data.id, label: `Speak with the ${data.title.toLowerCase()}`,
+        position: new THREE.Vector3(data.x, ground + 1.08, data.z), range: 3, message: data.line,
+      };
+      const repeatTalk = data.role !== 'guard' && data.role !== 'elder';
+      this.residents.push({ character, interaction, homeYaw: data.yaw, talkingFor: 0, repeatTalk });
+      this.interactables.push(interaction);
     }
-  }
-
-  private buildNexusMarker(): void {
-    const y = this.heightAt(0, 0);
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(5, 6, 1.2, 8), stone);
-    plinth.position.set(0, y + .6, 0);
-    const relic = new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 0), brass);
-    relic.position.set(0, y + 2.2, 0);
-    relic.castShadow = true;
-    this.group.add(plinth, relic);
-  }
-
-  private addGuide(): void {
-    const guide = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(.45, .55, 1.65, 6), new THREE.MeshStandardMaterial({ color: 0x315f77, flatShading: true }));
-    body.position.y = .85;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(.34, 8, 6), new THREE.MeshStandardMaterial({ color: 0x9a6d55, flatShading: true }));
-    head.position.y = 1.85;
-    guide.add(body, head);
-    guide.position.set(-10, this.heightAt(-10, -5), -5);
-    this.group.add(guide);
   }
 
   private createEnemy(): THREE.Group {
@@ -135,21 +221,27 @@ export class Village {
     const hull = new THREE.Mesh(new THREE.DodecahedronGeometry(.85, 0), new THREE.MeshStandardMaterial({ color: 0x915046, metalness: .25, roughness: .75, flatShading: true }));
     const eye = new THREE.Mesh(new THREE.SphereGeometry(.16, 6, 5), brass);
     eye.position.set(0, .08, .76);
+    hull.castShadow = true;
     creature.add(hull, eye);
     creature.position.set(57, this.heightAt(57, 7) + .85, 7);
-    creature.castShadow = true;
     return creature;
   }
 
-  private addSolid(x: number, z: number, width: number, height: number, depth: number, centerY: number, material: THREE.Material): void {
-    const y = this.heightAt(x, z) + centerY;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
-    mesh.position.set(x, y, z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    this.group.add(mesh);
-    const body = this.physics.createRigidBody(this.rapier.RigidBodyDesc.fixed().setTranslation(x, y, z));
-    this.physics.createCollider(this.rapier.ColliderDesc.cuboid(width / 2, height / 2, depth / 2), body);
+  private placeStructure(group: THREE.Group, colliders: StructureCollider[]): void {
+    this.group.add(group);
+    const body = this.physics.createRigidBody(this.rapier.RigidBodyDesc.fixed()
+      .setTranslation(group.position.x, group.position.y, group.position.z).setRotation(group.quaternion));
     this.physicsBodies.push(body);
+    for (const collider of colliders) {
+      if (collider.type === 'box') {
+        const [width, height, depth] = collider.size;
+        this.physics.createCollider(this.rapier.ColliderDesc.cuboid(width / 2, height / 2, depth / 2)
+          .setTranslation(...collider.position), body);
+      } else {
+        const hull = this.rapier.ColliderDesc.convexHull(collider.points);
+        if (!hull) throw new Error(`Invalid collision geometry for ${group.name}.`);
+        this.physics.createCollider(hull, body);
+      }
+    }
   }
 }

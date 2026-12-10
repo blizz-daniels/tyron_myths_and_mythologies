@@ -15,7 +15,7 @@ Open `http://localhost:5173`. Choose **Begin new journey**, then click the viewp
 - `Shift` sprint
 - `Space` jump
 - `Q` dodge
-- `F` interact with the guide
+- `F` talk to village residents or interact with a nearby landmark
 - Mouse click attack (after camera capture)
 - `P` save to IndexedDB
 - `Esc` pause
@@ -28,9 +28,12 @@ Open `http://localhost:5173`. Choose **Begin new journey**, then click the viewp
 - Deterministic streamed terrain chunks and matching Rapier heightfield colliders.
 - Reduced-resolution, nearest-upscaled 3D presentation with a sharp DOM HUD.
 - Physics-aware third-person movement, sprint, jump, dodge, camera zoom, NPC interaction, basic melee combat, health, stamina, death/respawn, and a saved position/state.
-- Non-canonical walled village, guide, test quest, east-gate outside area, and a test enemy.
+- Seven rigged models based on the concept sheet. Martheous can jog, sprint, jump, roll, swing her blade, and interact. The six residents turn toward the player and respond with dialogue and gestures.
+- Nexus dwellings, the arcane steam workshop, and the central shrine. Speak to the elder to start the prototype quest, then head to the scrap-creature through the east gate.
 
-The following are intentionally not claimed as complete: authored heightmap import, animation assets, robust camera raycast obstruction, inventory UI, crafting, full enemy AI, dialogue data, temporal abilities, backend/API, and multiplayer. See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
+The character GLBs in `public/assets/nexus-characters/` include their action clips. See the [asset credits and rebuild command](THIRD_PARTY_ASSETS.md).
+
+The following are intentionally not claimed as complete: authored heightmap import, a complete animation set, robust camera raycast obstruction, inventory UI, crafting, full enemy AI, dialogue data, temporal abilities, backend/API, and multiplayer. See [DEVELOPMENT_ROADMAP.md](DEVELOPMENT_ROADMAP.md).
 
 ## Verification
 

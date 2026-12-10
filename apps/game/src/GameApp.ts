@@ -88,7 +88,8 @@ export class GameApp {
     if (this.input.consumePressed('pause')) { this.pause(); return; }
     if (this.input.consumePressed('save')) void this.save();
     const state = this.game.simulate(delta, this.input);
-    this.hud.update({ ...state, loadedChunks: state.chunks, fps: this.fps });
+    this.hud.update({ ...state, nearestInteraction: state.interaction, loadedChunks: state.chunks, fps: this.fps });
+    if (state.interactionMessage) this.hud.toast(state.interactionMessage, 5_500);
   }
 
   private render(delta: number): void {
