@@ -1,11 +1,11 @@
 export type GameAction =
   | 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'jump' | 'dodge' | 'interact'
-  | 'attack' | 'heavyAttack' | 'freezeTime' | 'block' | 'pause' | 'save';
+  | 'attack' | 'heavyAttack' | 'freezeTime' | 'compass' | 'block' | 'pause' | 'save';
 
 const KEY_ACTIONS: Readonly<Record<string, GameAction>> = {
   KeyW: 'forward', KeyS: 'back', KeyA: 'left', KeyD: 'right',
   ShiftLeft: 'sprint', ShiftRight: 'sprint', Space: 'jump', KeyQ: 'dodge',
-  KeyF: 'interact', KeyJ: 'attack', KeyR: 'heavyAttack', KeyE: 'freezeTime', Escape: 'pause', KeyP: 'save',
+  KeyF: 'interact', KeyJ: 'attack', KeyR: 'heavyAttack', KeyE: 'freezeTime', KeyC: 'compass', Escape: 'pause', KeyP: 'save',
 };
 
 export class InputManager {

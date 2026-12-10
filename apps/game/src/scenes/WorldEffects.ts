@@ -109,6 +109,19 @@ export class WorldEffects {
     });
   }
 
+  public compassPulse(feet: THREE.Vector3): void {
+    const root = new THREE.Group();
+    root.name = 'Chrono Compass pulse';
+    root.position.copy(feet).y += .44;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(.963, 1, 72), glowMaterial(0xd7abff, .72));
+    ring.rotation.x = -Math.PI / 2;
+    root.add(ring);
+    this.add(root, .74, (_time, progress) => {
+      ring.scale.setScalar(.48 + progress * 10);
+      ring.material.opacity = (1 - progress) * .72;
+    });
+  }
+
   public update(delta: number, player: THREE.Vector3, heightAt: (x: number, z: number) => number): void {
     this.time += delta;
     this.sky.position.copy(player);

@@ -21,12 +21,14 @@ export type StructureCollider =
   | { type: 'box'; position: [number, number, number]; size: [number, number, number] }
   | { type: 'hull'; points: Float32Array };
 
-interface Landmark {
+export interface Landmark {
   group: THREE.Group;
   colliders: StructureCollider[];
 }
 
-class Structure {
+export const architecture = { stone, darkStone, paleStone, plaster, timber, dark, tiles, slate, iron, brass, cloth, glass, amethyst };
+
+export class Structure {
   private readonly parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
   public readonly colliders: StructureCollider[] = [];
 
@@ -62,28 +64,33 @@ class Structure {
     });
   }
 
-  public stairFlight(front: number, base: number, count: number, rise: number, tread: number, width: number, side = 1): void {
+  public stairFlight(
+    front: number, base: number, count: number, rise: number, tread: number, width: number,
+    side = 1, x = 0, finish: THREE.Material = paleStone,
+  ): void {
     const bottom = base - .55;
     const top = base + count * rise;
     for (let step = 1; step <= count; step += 1) {
       const height = base + step * rise;
-      this.box(0, (height + bottom) / 2, side * (front - (step - .5) * tread),
-        width, height - bottom, tread + .025, paleStone);
+      this.box(x, (height + bottom) / 2, side * (front - (step - .5) * tread),
+        width, height - bottom, tread + .025, finish);
     }
     // A continuous collision surface prevents the capsule snagging on individual risers.
     const low = side * (front + tread * .62);
     const high = side * (front - (count - 1) * tread);
     const halfWidth = width / 2;
+    const left = x - halfWidth;
+    const right = x + halfWidth;
     this.colliders.push({
       type: 'hull',
       points: new Float32Array([
-        -halfWidth, bottom, low, halfWidth, bottom, low, -halfWidth, base, low, halfWidth, base, low,
-        -halfWidth, bottom, high, halfWidth, bottom, high, -halfWidth, top, high, halfWidth, top, high,
+        left, bottom, low, right, bottom, low, left, base, low, right, base, low,
+        left, bottom, high, right, bottom, high, left, top, high, right, top, high,
       ]),
     });
     this.colliders.push({
       type: 'box',
-      position: [0, (top + bottom) / 2, high - side * tread / 2],
+      position: [x, (top + bottom) / 2, high - side * tread / 2],
       size: [width, top - bottom, tread + .04],
     });
   }
@@ -112,14 +119,14 @@ class Structure {
     }
   }
 
-  private add(geometry: THREE.BufferGeometry, finish: THREE.Material): void {
+  public add(geometry: THREE.BufferGeometry, finish: THREE.Material): void {
     const shapes = this.parts.get(finish);
     if (shapes) shapes.push(geometry);
     else this.parts.set(finish, [geometry]);
   }
 }
 
-function gable(building: Structure, width: number, depth: number, eaves: number, ridge: number, finishes: THREE.Material[]): void {
+export function gable(building: Structure, width: number, depth: number, eaves: number, ridge: number, finishes: THREE.Material[]): void {
   const overhang = width / 2 + .31;
   const pitch = Math.atan2(ridge - eaves, overhang);
   const rowWidth = overhang / 7;
@@ -140,43 +147,12 @@ function gable(building: Structure, width: number, depth: number, eaves: number,
   building.box(0, ridge + .06, 0, .2, .21, depth + .84, timber);
 }
 
-function windowFrame(building: Structure, x: number, y: number, z: number, width: number, height: number): void {
+export function windowFrame(building: Structure, x: number, y: number, z: number, width: number, height: number, side = 1): void {
   building.box(x, y, z, width + .22, height + .24, .14, timber);
-  building.box(x, y, z + .08, width, height, .065, glass);
-  building.box(x, y, z + .124, .075, height, .069, dark);
-  building.box(x, y, z + .124, width, .075, .069, dark);
-  building.box(x, y - height / 2 - .1, z + .092, width + .33, .13, .28, paleStone);
-}
-
-export function dwelling(): Landmark {
-  const group = new THREE.Group();
-  group.name = 'Village dwelling';
-  const building = new Structure();
-  building.solidBox(0, .065, 0, 6.45, 1.83, 5.42, stone);
-  building.solidBox(0, 2.07, 0, 6.2, 3, 5.2, plaster);
-  for (const z of [-2.64, 2.64]) {
-    for (const y of [.9, 2.67, 3.47]) building.box(0, y, z, 6.43, .17, .18, timber);
-    for (const x of [-3, -1.35, 1.35, 3]) building.box(x, 2.05, z, .2, 2.92, .18, timber);
-    for (const sign of [-1, 1]) building.brace(sign * 1.42, .97, z, sign * 2.91, 2.61, z, .137, timber);
-  }
-  for (const x of [-3.13, 3.13]) {
-    for (const z of [-1.72, 0, 1.72]) building.box(x, 2.02, z, .17, 3.02, .19, timber);
-    building.box(x, 2.67, 0, .18, .16, 5.22, timber);
-  }
-  building.gableFill(6.2, 5.2, 3.43, 5.26, plaster);
-  building.box(0, 1.5, 2.67, 1.25, 2.16, .22, dark);
-  for (let i = -2; i <= 2; i += 1) building.box(i * .208, 1.51, 2.79, .19, 1.96, .062, timber);
-  building.box(.31, 1.52, 2.843, .1, .1, .07, brass);
-  building.solidBox(0, .086, 3.14, 1.84, .18, .58, stone);
-  building.solidBox(0, .171, 2.91, 1.67, .35, .54, paleStone);
-  windowFrame(building, -2.1, 2.02, 2.68, .74, .77);
-  windowFrame(building, 2.1, 2.02, 2.68, .74, .77);
-  windowFrame(building, 0, 4.19, 2.62, .67, .61);
-  building.solidBox(1.61, 4.95, -1.34, .65, 2.71, .72, stone);
-  building.box(1.61, 6.34, -1.34, .83, .18, .9, darkStone);
-  gable(building, 6.2, 5.2, 3.43, 5.26, tiles);
-  building.finish(group);
-  return { group, colliders: building.colliders };
+  building.box(x, y, z + .08 * side, width, height, .065, glass);
+  building.box(x, y, z + .124 * side, .075, height, .069, dark);
+  building.box(x, y, z + .124 * side, width, .075, .069, dark);
+  building.box(x, y - height / 2 - .1, z + .092 * side, width + .33, .13, .28, paleStone);
 }
 
 export function steamWorkshop(): Landmark & { gear: THREE.Group; steam: THREE.Mesh[] } {

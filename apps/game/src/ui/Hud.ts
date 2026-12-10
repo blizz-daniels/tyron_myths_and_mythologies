@@ -1,5 +1,6 @@
 import type { GameSettings } from '@tyron/shared/types';
 import { freezeTime, SCRAP_CREATURE_HEALTH } from '../gameplay/CombatMoves';
+import { SHIPMENT_TITLE } from '../gameplay/MissingShipment';
 import type { SceneUpdate } from '../scenes/GameScene';
 
 interface MenuActions {
@@ -16,7 +17,7 @@ const controls = [
   ['W A S D', 'Move'], ['Mouse', 'Look after clicking the viewport'], ['Scroll', 'Camera distance'],
   ['Shift', 'Sprint'], ['Space', 'Jump'], ['Q', 'Dodge'],
   ['Click / J', 'Timeblade slash'], ['R', 'Heavy Timeblade cut'], ['E', 'Freeze Time'],
-  ['F', 'Interact'], ['P', 'Save journey'], ['Esc', 'Pause'],
+  ['F', 'Interact'], ['C', 'Scan with the Chrono Compass after earning it'], ['P', 'Save journey'], ['Esc', 'Pause'],
 ];
 
 export class Hud {
@@ -40,15 +41,22 @@ export class Hud {
         <div><span>Vitality</span><div class="bar health"><b></b></div></div>
         <div><span>Stamina</span><div class="bar stamina"><b></b></div></div>
       </section>
-      <section class="quest"><strong>First Steps Beyond</strong><p></p></section>
+      <section class="quest" aria-label="Tracked quest">
+        <strong>${SHIPMENT_TITLE}</strong><p class="quest-description"></p>
+        <div class="quest-navigation hidden"><span aria-hidden="true">↑</span><output></output></div>
+        <p class="quest-lift hidden"></p>
+        <p class="quest-side hidden"></p>
+      </section>
       <section class="enemy hidden"><div><strong>Scrap-creature</strong><span></span></div><div class="bar enemy-health"><b></b></div></section>
       <div class="crosshair" aria-hidden="true"></div>
+      <div class="building-location hidden"></div>
       <div class="interaction hidden"></div>
       <div class="toast" role="status"></div>
       <div class="combat-hints">
         <span><kbd>J</kbd> Slash</span>
         <span><kbd>R</kbd> Heavy cut</span>
         <span class="freeze-hint"><kbd>E</kbd> <span>Freeze Time</span><i aria-hidden="true"></i></span>
+        <span class="compass-hint hidden"><kbd>C</kbd> <span>Chrono Compass</span></span>
       </div>
       <button class="pause-button" type="button" aria-label="Pause game">Pause <kbd>Esc</kbd></button>`;
     this.menu = document.createElement('section');
@@ -153,12 +161,30 @@ export class Hud {
   public update(state: SceneUpdate): void {
     this.setBar('.health b', state.health);
     this.setBar('.stamina b', state.stamina);
-    this.root.querySelector('.quest p')!.textContent = state.questStage === 0
-      ? 'Speak with the village elder.'
-      : state.questStage === 1 ? 'Defeat the scrap-creature beyond the east gate.' : 'Quest complete. The scrap-core is yours.';
+    this.root.querySelector('.quest-description')!.textContent = state.objective.description;
+    const navigation = this.root.querySelector('.quest-navigation')!;
+    navigation.classList.toggle('hidden', state.objective.distance === undefined);
+    navigation.querySelector<HTMLElement>('span')!.style.transform = `rotate(${state.objective.bearing ?? 0}deg)`;
+    navigation.querySelector('output')!.textContent = `${state.objective.distance ?? 0} m`;
+    const lift = this.root.querySelector('.quest-lift')!;
+    lift.textContent = state.liftCue ?? '';
+    lift.classList.toggle('hidden', !state.liftCue);
+    const sideQuest = this.root.querySelector('.quest-side')!;
+    sideQuest.classList.toggle('hidden', state.questStage === 0 || (state.questStage === 2 && !state.compass));
+    sideQuest.textContent = state.questStage === 1
+      ? 'First Steps Beyond · Defeat the scrap-creature past the east gate.'
+      : 'First Steps Beyond · Scrap-core recovered.';
+    const compass = this.root.querySelector('.compass-hint')!;
+    compass.classList.toggle('hidden', !state.compass);
+    if (state.compass) {
+      compass.querySelector('span')!.textContent = `Compass · ${state.compass.recorded}/${state.compass.total} echoes`;
+    }
     const prompt = this.root.querySelector('.interaction')!;
     prompt.textContent = state.interaction ? `[F] ${state.interaction}` : '';
     prompt.classList.toggle('hidden', !state.interaction);
+    const location = this.root.querySelector('.building-location')!;
+    location.textContent = state.location ?? '';
+    location.classList.toggle('hidden', !state.location);
     const enemy = this.root.querySelector('.enemy')!;
     enemy.classList.toggle('hidden', state.enemyHealth === undefined);
     enemy.querySelector('span')!.textContent = state.enemyFrozen ? 'Frozen' : '';

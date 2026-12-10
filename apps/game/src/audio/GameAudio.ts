@@ -75,6 +75,8 @@ export class GameAudio {
 
   public move(move: CombatMove): void { void this.play(move, .66); }
 
+  public compassScan(): void { void this.play('freeze', .38, { rate: 1.28 }); }
+
   public preview(): void {
     this.unlock();
     void this.play('freeze', .54, { preview: true });

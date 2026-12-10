@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { hashCoordinates, SeededRandom } from '@tyron/shared/random';
 import { STARTING_WORLD } from '@tyron/shared/world';
+import { cargoLiftSite, streetEdgeDistance, villageElevation } from './NexusLayout';
 import { createTerrainSurface, TERRAIN_TILE_SIZE } from './TerrainSurface';
 
 interface TerrainChunk {
@@ -14,13 +15,6 @@ const TREE_TRUNK = new THREE.MeshStandardMaterial({ color: 0x5b4230, flatShading
 const TREE_LEAVES = new THREE.MeshStandardMaterial({ color: 0x31583d, flatShading: true });
 const MEADOW_GRASS = new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide });
 const grassTints = [0x5b8b44, 0x719d55, 0x477d59, 0x9fbc61].map((color) => new THREE.Color(color));
-
-function distanceToPath(x: number, z: number, ax: number, az: number, bx: number, bz: number): number {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const t = THREE.MathUtils.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
-  return Math.hypot(x - (ax + t * dx), z - (az + t * dz));
-}
 
 export class TerrainSystem {
   private readonly chunks = new Map<string, TerrainChunk>();
@@ -68,17 +62,10 @@ export class TerrainSystem {
     const top = Math.floor(z / step) * step;
     const u = (x - left) / step;
     const v = (z - top) / step;
-    const b = this.sampleHeight(left + step, top);
-    const c = this.sampleHeight(left, top + step);
-    if (u + v <= 1) return this.sampleHeight(left, top) * (1 - u - v) + b * u + c * v;
-    return this.sampleHeight(left + step, top + step) * (u + v - 1) + b * (1 - v) + c * (1 - u);
-  }
-
-  private sampleHeight(x: number, z: number): number {
-    const broad = Math.sin(x * 0.022) * 2.8 + Math.cos(z * 0.018) * 2.2;
-    const detail = Math.sin((x + z) * 0.09) * 0.48 + Math.cos((x - z) * 0.071) * 0.35;
-    const valley = Math.max(0, 5.2 - Math.hypot(x * 0.042, z * 0.042)) * -0.45;
-    return broad + detail + valley - 1.6;
+    const b = villageElevation(left + step, top);
+    const c = villageElevation(left, top + step);
+    if (u + v <= 1) return villageElevation(left, top) * (1 - u - v) + b * u + c * v;
+    return villageElevation(left + step, top + step) * (u + v - 1) + b * (1 - v) + c * (1 - u);
   }
 
   public get loadedChunkCount(): number { return this.chunks.size; }
@@ -113,7 +100,7 @@ export class TerrainSystem {
         const index = z * vertexSide + x;
         const worldX = originX + x / this.segments * size;
         const worldZ = originZ + z / this.segments * size;
-        const height = this.sampleHeight(worldX, worldZ);
+        const height = villageElevation(worldX, worldZ);
         physicsHeights[x * vertexSide + z] = height;
         positions[index * 3] = x / this.segments * size - half;
         positions[index * 3 + 1] = height;
@@ -161,7 +148,8 @@ export class TerrainSystem {
       const x = originX + random.range(5, this.chunkSize - 5);
       const z = originZ + random.range(5, this.chunkSize - 5);
       // Preserve a clear village footprint and road to the east gate.
-      if ((Math.abs(x) < 48 && Math.abs(z) < 42) || (x > 42 && x < 77 && Math.abs(z) < 4)) continue;
+      if ((Math.abs(x) < 48 && Math.abs(z) < 42) || (x > 42 && x < 77 && Math.abs(z) < 4)
+        || (Math.abs(x - cargoLiftSite.x) < 6 && Math.abs(z - cargoLiftSite.z) < 4.2)) continue;
       const height = this.getHeight(x, z);
       const tree = new THREE.Group();
       const scale = random.range(0.65, 1.2);
@@ -232,20 +220,9 @@ export class TerrainSystem {
   }
 
   private grassCoverage(x: number, z: number, height: number): number {
-    const mainRoad = Math.min(
-      distanceToPath(x, z, -30, -6, 16, -6),
-      distanceToPath(x, z, 16, -6, 41, 0),
-      distanceToPath(x, z, 41, 0, 74, 4),
-    );
-    const lanes = Math.min(
-      distanceToPath(x, z, -19, -20, -16, -6),
-      distanceToPath(x, z, 0, -13, 0, 13),
-      Math.abs(Math.hypot(x, z) - 5.9),
-    );
     const edge = .25 * Math.sin(x * 1.13 + z * .37);
-    const roadCover = THREE.MathUtils.smoothstep(mainRoad + edge, 1.6, 4.4);
-    const laneCover = THREE.MathUtils.smoothstep(lanes + edge, .65, 2.5);
-    return Math.min(roadCover, laneCover, 1 - .4 * THREE.MathUtils.smoothstep(height, 3.2, 5));
+    const roadCover = THREE.MathUtils.smoothstep(streetEdgeDistance(x, z) + edge, -.4, 1.75);
+    return Math.min(roadCover, 1 - .4 * THREE.MathUtils.smoothstep(height, 3.2, 5));
   }
 
   private disposeDecorations(group: THREE.Group): void {

@@ -163,11 +163,16 @@ kbd {
 }
 .quest strong { font: 500 16px var(--serif); }
 .quest p { margin: 4px 0 0; color: #f8eddb; font-size: 11px; line-height: 1.35; }
+.quest-navigation { display: flex; align-items: center; justify-content: flex-end; gap: 7px; margin-top: 7px; color: #f1c879; font-size: 12px; }
+.quest-navigation span { display: inline-block; width: 15px; text-align: center; font-size: 17px; line-height: 1; }
+.quest .quest-lift { color: #b0edcb; }
+.quest .quest-side { margin-top: 8px; color: #eadac1bb; }
 .enemy { position: absolute; top: 26px; left: 50%; width: min(214px, 31vw); transform: translateX(-50%); font-size: 12px; }
 .enemy > div:first-child { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
 .enemy span { color: #d6c3ff; }
 .enemy-health b { background: #ed877a; }
 .crosshair { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; transform: translate(-50%, -50%) rotate(45deg); background: #fff4d79b; }
+.building-location { position: absolute; left: 50%; bottom: 47px; transform: translateX(-50%); padding: 5px 9px; color: #fae7c5; background: #1a1a2dbb; font-size: 12px; text-align: center; }
 .interaction, .toast {
   position: absolute;
   left: 50%;
@@ -194,6 +199,7 @@ kbd {
   white-space: nowrap;
 }
 .combat-hints .freeze-hint { overflow: hidden; padding-bottom: 7px; border-color: #c6a5f6; }
+.combat-hints .compass-hint { border-color: #c6a5f6; color: #ead8ff; }
 .freeze-hint i { position: absolute; inset: auto auto 0 0; width: var(--charge, 100%); height: 2px; background: #d9a5ff; }
 .pause-button { pointer-events: auto; position: absolute; bottom: 22px; right: 23px; }
 .pause-button:hover { background: #33304e; }

@@ -17,12 +17,22 @@ export interface ContentDefinition {
   asset?: string;
 }
 
+export type ShipmentStage = 'manifest' | 'courier' | 'recover' | 'deliver' | 'complete';
+
+export interface QuestProgress {
+  firstSteps?: 0 | 1 | 2;
+  shipment?: ShipmentStage;
+  revealedEchoes?: string[];
+  readEchoes?: string[];
+}
+
 export interface PlayerSnapshot {
   version: 1;
   position: Vec3Data;
   health: number;
   stamina: number;
   collectedItems: string[];
+  questProgress?: QuestProgress;
   savedAt: string;
 }
 

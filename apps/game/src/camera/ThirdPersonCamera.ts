@@ -15,6 +15,7 @@ export class ThirdPersonCamera {
     delta: number, input: InputManager, player: THREE.Vector3, sensitivity: number,
     terrainHeight: (x: number, z: number) => number,
     unobstructedFraction: (target: THREE.Vector3, arm: THREE.Vector3) => number,
+    indoorLimit = 14,
   ): void {
     const mouse = input.consumeMouseDelta();
     this.yaw -= mouse.x * .0022 * sensitivity;
@@ -23,7 +24,7 @@ export class ThirdPersonCamera {
     this.desired.set(player.x, player.y + .6, player.z);
     const snap = !this.initialised || this.target.distanceToSquared(this.desired) > 36;
     this.target.lerp(this.desired, snap ? 1 : Math.min(1, delta * 12));
-    this.desired.set(0, 0, this.distance).applyEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ')).add(this.target);
+    this.desired.set(0, 0, Math.min(this.distance, indoorLimit)).applyEuler(new THREE.Euler(this.pitch, this.yaw, 0, 'YXZ')).add(this.target);
     this.desired.y = Math.max(this.desired.y, terrainHeight(this.desired.x, this.desired.z) + 1.15);
     this.camera.position.lerp(this.desired, snap ? 1 : Math.min(1, delta * 9));
     this.arm.subVectors(this.camera.position, this.target);

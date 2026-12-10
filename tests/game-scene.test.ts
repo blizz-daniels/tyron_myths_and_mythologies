@@ -6,6 +6,8 @@ import { DEFAULT_SETTINGS } from '@tyron/shared/types';
 import { bladeMoves, freezeTime, SCRAP_CREATURE_HEALTH } from '../apps/game/src/gameplay/CombatMoves';
 import { PLAYER_FOOT_OFFSET } from '../apps/game/src/gameplay/PlayerController';
 import { GameScene } from '../apps/game/src/scenes/GameScene';
+import { GROUND_FLOOR, UPPER_FLOOR } from '../apps/game/src/scenes/NexusBuildings';
+import { townLots } from '../apps/game/src/scenes/NexusLayout';
 
 const frame = 1 / 60;
 const idle = {
@@ -20,7 +22,7 @@ function placePlayer(game: GameScene, x: number, z: number): void {
   for (let step = 0; step < 10; step += 1) game.simulate(frame, idle);
 }
 
-function move(game: GameScene, yaw: number, options: { sprint?: boolean; dodge?: boolean } = {}): Vector3[] {
+function move(game: GameScene, yaw: number, options: { sprint?: boolean; dodge?: boolean; frames?: number } = {}): Vector3[] {
   game.camera.yaw = yaw;
   let dodge = options.dodge ?? false;
   const input = {
@@ -32,7 +34,7 @@ function move(game: GameScene, yaw: number, options: { sprint?: boolean; dodge?:
     },
   } as unknown as InputManager;
   const path: Vector3[] = [];
-  for (let step = 0; step < 85; step += 1) {
+  for (let step = 0; step < (options.frames ?? 85); step += 1) {
     game.simulate(frame, input);
     path.push(game.player.position);
   }
@@ -81,7 +83,7 @@ describe('GameScene startup', () => {
     } as unknown as InputManager;
 
     try {
-      for (const id of ['dwelling', 'workshop', 'shrine']) {
+      for (const id of ['lane-well', 'square-board', 'workshop', 'shrine']) {
         const landmark = game.village.interactables.find((target) => target.id === id);
         expect(landmark).toBeDefined();
         const approach = landmark!.position.clone();
@@ -109,7 +111,7 @@ describe('GameScene startup', () => {
       expect(game.player.position.x).toBeLessThan(40.4);
       expect(game.player.stamina).toBeLessThan(78);
 
-      const home = game.village.group.getObjectByName('Village dwelling')!;
+      const home = game.village.group.getObjectByName('Lantern Lane Cottage')!;
       const approach = new Vector3(0, 0, 5.4).applyQuaternion(home.quaternion).add(home.position);
       placePlayer(game, approach.x, approach.z);
       move(game, home.rotation.y, { dodge: true });
@@ -123,6 +125,81 @@ describe('GameScene startup', () => {
       move(game, 0);
       expect(game.player.position.z).toBeLessThan(4);
       expect(game.player.position.y).toBeGreaterThan(game.terrain.getHeight(0, 0) + PLAYER_FOOT_OFFSET + 1.55);
+    } finally {
+      game.dispose();
+    }
+  });
+
+  it('opens every shop and cottage door on F, admits the player, and closes from inside', () => {
+    const game = new GameScene();
+    const interact = { ...idle, consumePressed: (action: string) => action === 'interact' } as unknown as InputManager;
+    const forward = { ...idle, isDown: (action: string) => action === 'forward' } as unknown as InputManager;
+    const run = (count: number, input: InputManager = idle) => {
+      for (let step = 0; step < count; step += 1) game.simulate(frame, input);
+    };
+    try {
+      for (const lot of townLots) {
+        const building = game.village.group.getObjectByName(lot.name)!;
+        const approach = building.localToWorld(new Vector3(0, 0, lot.depth / 2 + 1.39));
+        placePlayer(game, approach.x, approach.z);
+        game.camera.yaw = lot.yaw;
+        run(37, forward);
+        expect(game.village.roomAt(game.player.position), lot.name).toBeUndefined();
+        expect(game.simulate(frame, interact).interaction).toBe(`Close ${lot.name}`);
+        run(39);
+        run(30, forward);
+        expect(game.village.roomAt(game.player.position)?.name).toBe(lot.name);
+
+        if (lot.id === 'provisioner') {
+          const threshold = building.localToWorld(new Vector3(0, GROUND_FLOOR + PLAYER_FOOT_OFFSET + .05, lot.depth / 2 - .48));
+          game.player.respawn(threshold);
+          expect(game.simulate(frame, interact).interactionMessage).toMatch(/step clear of the doorway/i);
+        }
+        const inside = building.localToWorld(new Vector3(0, GROUND_FLOOR + PLAYER_FOOT_OFFSET + .05, lot.depth / 2 - 1.99));
+        game.player.respawn(inside);
+        run(10);
+        expect(game.simulate(frame, interact).interaction).toBe(`Open ${lot.name}`);
+        run(36);
+        game.camera.yaw = lot.yaw + Math.PI;
+        run(40, forward);
+        expect(game.village.roomAt(game.player.position)?.name).toBe(lot.name);
+      }
+    } finally {
+      game.dispose();
+    }
+  });
+
+  it('walks upstairs, keeps upstairs points off the ground floor, and rests at a bed', () => {
+    const game = new GameScene();
+    const interact = { ...idle, consumePressed: (action: string) => action === 'interact' } as unknown as InputManager;
+    const lot = townLots.find(({ id }) => id === 'trading')!;
+    const shop = game.village.group.getObjectByName(lot.name)!;
+    try {
+      const foot = shop.localToWorld(new Vector3(lot.width / 2 - 1.36, GROUND_FLOOR + PLAYER_FOOT_OFFSET + .05, lot.depth / 2 - 1.08));
+      game.player.respawn(foot);
+      for (let step = 0; step < 10; step += 1) game.simulate(frame, idle);
+      move(game, lot.yaw, { frames: 124 });
+      const upstairs = game.village.roomAt(game.player.position);
+      expect(upstairs?.name).toBe('Nexus Trading Post · Upstairs');
+      expect(upstairs?.floor).toBeCloseTo(shop.position.y + UPPER_FLOOR);
+      move(game, lot.yaw + Math.PI / 2, { frames: 18 });
+      expect(game.village.roomAt(game.player.position)?.name).toBe(upstairs?.name);
+      expect(shop.worldToLocal(game.player.position).x).toBeLessThan(2.1);
+
+      const note = game.village.interactables.find((target) => target.id === 'trading:upstairs-note')!;
+      const below = note.position.clone().add(new Vector3(0, GROUND_FLOOR - UPPER_FLOOR, 0));
+      expect(game.village.nearest(below)?.id).not.toBe(note.id);
+      game.player.respawn(note.position);
+      expect(game.simulate(frame, interact).interactionMessage).toBe(note.message);
+
+      const bed = game.village.interactables.find((target) => target.id === 'trading:bed')!;
+      game.player.respawn(bed.position);
+      game.player.health = 40;
+      game.player.stamina = 35;
+      const rest = game.simulate(frame, interact);
+      expect(rest.interaction).toBe('Rest on the bed');
+      expect(rest.health).toBe(100);
+      expect(rest.stamina).toBe(100);
     } finally {
       game.dispose();
     }

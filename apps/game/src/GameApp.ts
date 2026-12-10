@@ -138,6 +138,7 @@ export class GameApp {
     if (state.footstep) this.audio.footstep(state.footstep);
     if (state.voice) this.audio.voice(state.voice);
     if (state.releasedMove) this.audio.move(state.releasedMove);
+    if (state.compassScanned) this.audio.compassScan();
     this.audio.updatePrism(this.game.player.position, this.game.village.prismPosition, this.game.camera.yaw);
   }
 
