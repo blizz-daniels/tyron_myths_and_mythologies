@@ -8,15 +8,20 @@
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "world:check": "tsx tools/world-editor.ts check",
+    "world:edit": "tsx tools/world-editor.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.19.3",
+    "ajv": "8.20.0",
+    "polygon-clipping": "0.15.7",
     "three": "0.181.0"
   },
   "devDependencies": {
-    "@types/three": "0.181.0",
     "@types/node": "24.5.2",
+    "@types/three": "0.181.0",
+    "tsx": "4.23.15",
     "typescript": "5.9.2",
     "vite": "7.1.7",
     "vitest": "3.2.4"

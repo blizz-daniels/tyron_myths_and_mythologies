@@ -1,15 +1,18 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Vector3 } from 'three';
+import { Box3, Vector3 } from 'three';
 import type { InputManager } from '@tyron/engine/input/Input';
 import { DEFAULT_SETTINGS } from '@tyron/shared/types';
 import { bladeMoves, freezeTime, SCRAP_CREATURE_HEALTH } from '../apps/game/src/gameplay/CombatMoves';
 import { PLAYER_FOOT_OFFSET } from '../apps/game/src/gameplay/PlayerController';
 import { GameScene } from '../apps/game/src/scenes/GameScene';
 import { GROUND_FLOOR, UPPER_FLOOR } from '../apps/game/src/scenes/NexusBuildings';
-import { townLots } from '../apps/game/src/scenes/NexusLayout';
+import { nexusOrigin, nexusPoint, townLots } from '../apps/game/src/scenes/NexusLayout';
+import { TYRON_WORLD_ID, tyronBlueprint } from '../apps/game/src/world/TyronBlueprint';
 
 const frame = 1 / 60;
+const [eastWall, eastGateZ] = tyronBlueprint.map.perimeter.gates.find(({ id }) => id === 'gate_7')!.center;
+const solidWallZ = eastGateZ + 24;
 const idle = {
   isDown: () => false,
   consumePressed: () => false,
@@ -47,7 +50,11 @@ describe('GameScene startup', () => {
   it('constructs the playable scene and initial terrain physics', () => {
     const game = new GameScene();
     expect(game.terrain.loadedChunkCount).toBeGreaterThan(0);
+    expect(game.camera.camera.fov).toBe(42);
     expect(game.world.count).toBeGreaterThan(1);
+    const shrine = game.scene.getObjectByName('nexus_shrine')!;
+    expect(new Box3().setFromObject(shrine).getSize(new Vector3()).y).toBeCloseTo(tyronBlueprint.buildings.shrine.height, 3);
+    expect(Math.hypot(game.player.position.x, game.player.position.z)).toBeLessThan(tyronBlueprint.map.centralPlaza.radius);
     expect(() => game.simulate(frame, idle)).not.toThrow();
     expect(() => game.render(frame, idle, DEFAULT_SETTINGS)).not.toThrow();
     game.dispose();
@@ -102,13 +109,9 @@ describe('GameScene startup', () => {
   it('blocks sprinting and dodging into structures while keeping the gate and shrine stairs traversable', () => {
     const game = new GameScene();
     try {
-      placePlayer(game, -34, -31);
-      move(game, 0, { sprint: true });
-      expect(game.player.position.z).toBeCloseTo(-34.25, 0);
-
-      placePlayer(game, 38, 14);
+      placePlayer(game, eastWall - 7, solidWallZ);
       move(game, -Math.PI / 2, { sprint: true, dodge: true });
-      expect(game.player.position.x).toBeLessThan(40.4);
+      expect(game.player.position.x).toBeLessThan(eastWall - 3.5);
       expect(game.player.stamina).toBeLessThan(78);
 
       const home = game.village.group.getObjectByName('Lantern Lane Cottage')!;
@@ -117,14 +120,14 @@ describe('GameScene startup', () => {
       move(game, home.rotation.y, { dodge: true });
       expect(home.worldToLocal(game.player.position).z).toBeGreaterThan(2.98);
 
-      placePlayer(game, 38, 0);
+      placePlayer(game, eastWall - 6, eastGateZ);
       move(game, -Math.PI / 2, { sprint: true });
-      expect(game.player.position.x).toBeGreaterThan(47);
+      expect(game.player.position.x).toBeGreaterThan(eastWall + 4);
 
-      placePlayer(game, 0, 7.25);
+      placePlayer(game, nexusOrigin.x, nexusOrigin.z + 7.25);
       move(game, 0);
-      expect(game.player.position.z).toBeLessThan(4);
-      expect(game.player.position.y).toBeGreaterThan(game.terrain.getHeight(0, 0) + PLAYER_FOOT_OFFSET + 1.55);
+      expect(game.player.position.z).toBeLessThan(nexusOrigin.z + 4);
+      expect(game.player.position.y).toBeGreaterThan(tyronBlueprint.floor + PLAYER_FOOT_OFFSET + 1.55);
     } finally {
       game.dispose();
     }
@@ -208,17 +211,18 @@ describe('GameScene startup', () => {
   it('blocks the player at a resident and holds the camera on the player side of the wall', () => {
     const game = new GameScene();
     try {
-      placePlayer(game, -13, -5);
+      const guide = game.village.interactables.find(({ id }) => id === 'guide')!.position;
+      placePlayer(game, guide.x - 3, guide.z);
       const path = move(game, -Math.PI / 2);
-      const closestDistance = Math.min(...path.map(({ x, z }) => Math.hypot(x + 10, z + 5)));
+      const closestDistance = Math.min(...path.map(({ x, z }) => Math.hypot(x - guide.x, z - guide.z)));
       expect(closestDistance).toBeGreaterThan(.71);
       expect(closestDistance).toBeLessThan(.85);
 
-      placePlayer(game, -39.75, 4);
-      game.camera.yaw = -Math.PI / 2;
+      placePlayer(game, eastWall - 4.3, solidWallZ);
+      game.camera.yaw = Math.PI / 2;
       game.render(frame, idle, DEFAULT_SETTINGS);
-      expect(game.camera.camera.position.x).toBeGreaterThan(-40.4);
-      expect(game.camera.camera.position.x).toBeLessThan(-39.85);
+      expect(game.camera.camera.position.x).toBeGreaterThan(eastWall - 4.25);
+      expect(game.camera.camera.position.x).toBeLessThan(eastWall - 3.5);
     } finally {
       game.dispose();
     }
@@ -227,8 +231,9 @@ describe('GameScene startup', () => {
   it('matches physical ground to the sampled terrain at both sides of a chunk seam', () => {
     const game = new GameScene();
     try {
-      game.simulate(frame, idle);
-      for (const [x, z] of [[-.03, 18.7], [.03, 18.7], [-17.6, -9.14], [28.6, -20.2]]) {
+      const seam = tyronBlueprint.size;
+      placePlayer(game, seam, seam);
+      for (const [x, z] of [[seam - .03, 150], [seam + .03, 150], [148, seam - .03], [148, seam + .03]]) {
         const ray = new RAPIER.Ray({ x, y: 4, z }, { x: 0, y: -1, z: 0 });
         const hit = game.physics.castRay(ray, 20, true, undefined, undefined, undefined, undefined,
           (collider) => collider.shapeType() === RAPIER.ShapeType.HeightField);
@@ -242,11 +247,11 @@ describe('GameScene startup', () => {
 
   it('moves a save inside a wall to clear ground and restores its vitals', () => {
     const game = new GameScene({
-      version: 1, position: { x: -34, y: 0, z: -36 },
+      version: 1, world: TYRON_WORLD_ID, position: { x: eastWall, y: 0, z: solidWallZ },
       health: 65, stamina: 43, collectedItems: [], savedAt: '2026-12-09T00:00:00Z',
     });
     try {
-      expect(Math.abs(game.player.position.z + 36)).toBeGreaterThan(1.75);
+      expect(Math.abs(game.player.position.x - eastWall)).toBeGreaterThan(3.5);
       expect(game.player.health).toBe(65);
       expect(game.player.stamina).toBe(43);
     } finally {
@@ -258,17 +263,18 @@ describe('GameScene startup', () => {
     const game = new GameScene();
     const forward = { ...idle, isDown: (action: string) => action === 'forward' } as unknown as InputManager;
     try {
-      placePlayer(game, 24, 8);
+      const meadow = nexusPoint(24, 8);
+      placePlayer(game, meadow.x, meadow.z);
       game.camera.yaw = 0;
       const planting = Array.from({ length: 65 }, () => game.simulate(frame, forward).footstep).filter(Boolean);
       expect(planting.map((step) => step?.foot)).toEqual(['left', 'right', 'left']);
       expect(planting.every((step) => step?.surface === 'grass')).toBe(true);
       for (let step = 0; step < 40; step += 1) expect(game.simulate(frame, idle).footstep).toBeUndefined();
 
-      placePlayer(game, 38, 14);
+      placePlayer(game, eastWall - 7, solidWallZ);
       game.camera.yaw = -Math.PI / 2;
       for (let step = 0; step < 65; step += 1) game.simulate(frame, forward);
-      expect(game.player.position.x).toBeLessThan(40.4);
+      expect(game.player.position.x).toBeLessThan(eastWall - 3.5);
       for (let step = 0; step < 40; step += 1) expect(game.simulate(frame, forward).footstep).toBeUndefined();
     } finally {
       game.dispose();
@@ -290,14 +296,15 @@ describe('GameScene startup', () => {
       return Array.from({ length: frames }, () => game.simulate(frame, input)).flatMap((state) => state.releasedMove ?? []);
     };
     try {
-      placePlayer(game, 54.5, 7);
+      const enemy = game.village.enemy.position;
+      placePlayer(game, enemy.x - 2.5, enemy.z);
       expect(use('freezeTime', 53)).toEqual(['freeze']);
       expect(game.scene.getObjectByName('Freeze Time field')).toBeDefined();
       expect(game.village.isEnemyFrozen).toBe(true);
       expect(game.player.freezeCooldown).toBeGreaterThan(freezeTime.cooldown - 1);
       expect(use('freezeTime', 12)).toEqual([]);
 
-      placePlayer(game, 55.12, 7);
+      placePlayer(game, enemy.x - 1.88, enemy.z);
       expect(game.player.health).toBe(100);
       game.camera.yaw = Math.PI / 2;
       expect(use('attack', 26)).toEqual(['attack']);

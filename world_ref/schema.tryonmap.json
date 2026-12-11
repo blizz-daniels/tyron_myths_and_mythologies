@@ -1,0 +1,351 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "format",
+    "version",
+    "world",
+    "perimeter",
+    "cities",
+    "roads",
+    "plots",
+    "vegetationZones",
+    "spawns",
+    "centralPlaza",
+    "terrain",
+    "registries"
+  ],
+  "properties": {
+    "format": {
+      "const": "TRYON_MAP"
+    },
+    "version": {
+      "const": "1.0.0"
+    },
+    "world": {
+      "type": "object",
+      "required": [
+        "width",
+        "length",
+        "units",
+        "seed",
+        "upAxis",
+        "north",
+        "chunkSize"
+      ],
+      "properties": {
+        "width": {
+          "type": "number"
+        },
+        "length": {
+          "type": "number"
+        },
+        "units": {
+          "const": "meters"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "upAxis": {
+          "const": "Y"
+        },
+        "north": {
+          "const": "-Z"
+        },
+        "chunkSize": {
+          "type": "number"
+        }
+      }
+    },
+    "perimeter": {
+      "type": "object",
+      "required": [
+        "vertices",
+        "height",
+        "thickness",
+        "internalWalls",
+        "towerSpacing",
+        "gates"
+      ],
+      "properties": {
+        "vertices": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "height": {
+          "const": 28.8
+        },
+        "thickness": {
+          "type": "number"
+        },
+        "internalWalls": {
+          "const": false
+        },
+        "towerSpacing": {
+          "type": "number"
+        },
+        "gates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "edge",
+              "center",
+              "width"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "edge": {
+                "type": "integer"
+              },
+              "center": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              },
+              "width": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    },
+    "cities": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "center",
+          "theme",
+          "bounds"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "center": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "theme": {
+            "type": "string"
+          },
+          "bounds": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4
+          }
+        }
+      }
+    },
+    "roads": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "points",
+          "width"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "width": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    "plots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "city",
+          "asset",
+          "position",
+          "rotationY",
+          "scale",
+          "plot"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "asset": {
+            "type": "string"
+          },
+          "position": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "rotationY": {
+            "type": "number"
+          },
+          "scale": {
+            "type": "number"
+          },
+          "plot": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 4,
+            "maxItems": 4
+          }
+        }
+      }
+    },
+    "vegetationZones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "polygon",
+          "density"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "polygon": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          },
+          "density": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "spawns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "position",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "position": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "role": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "centralPlaza": {
+      "type": "object",
+      "required": [
+        "center",
+        "radius"
+      ],
+      "properties": {
+        "center": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "radius": {
+          "type": "number"
+        }
+      }
+    },
+    "terrain": {
+      "type": "object",
+      "required": [
+        "baseHeight",
+        "mode"
+      ],
+      "properties": {
+        "baseHeight": {
+          "type": "number"
+        },
+        "mode": {
+          "type": "string"
+        }
+      }
+    },
+    "registries": {
+      "type": "object",
+      "required": [
+        "buildings",
+        "vegetation"
+      ],
+      "properties": {
+        "buildings": {
+          "type": "string"
+        },
+        "vegetation": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

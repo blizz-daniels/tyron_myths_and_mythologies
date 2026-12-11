@@ -37,6 +37,7 @@ export class PlayerController {
   private jumpTimer = 0;
   private landTimer = 0;
   private interactionTimer = 0;
+  private idleTime = 0;
 
   public constructor(
     private readonly physics: RAPIER.World,
@@ -63,7 +64,10 @@ export class PlayerController {
     this.stamina = wantsSprint ? Math.max(0, this.stamina - delta * 13) : Math.min(100, this.stamina + delta * 18);
 
     const grounded = this.characterController.computedGrounded();
-    if (moving && this.dodgeTimer <= 0 && !this.move) this.visual.rotation.y = Math.atan2(movement.x, movement.z);
+    if (moving && this.dodgeTimer <= 0 && !this.move) {
+      const angle = Math.atan2(movement.x, movement.z) - this.visual.rotation.y;
+      this.visual.rotation.y += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-19 * delta));
+    }
     this.freezeCooldown = Math.max(0, this.freezeCooldown - delta);
     const light = input.consumePressed('attack');
     const heavy = input.consumePressed('heavyAttack');
@@ -76,7 +80,7 @@ export class PlayerController {
         this.move = { kind: requestedMove, elapsed: 0 };
         this.interactionTimer = 0;
         if (requestedMove === 'freeze') this.freezeCooldown = freezeTime.cooldown;
-        else if (!moving) this.visual.rotation.y = cameraYaw + Math.PI;
+        else this.visual.rotation.y = moving ? Math.atan2(movement.x, movement.z) : cameraYaw + Math.PI;
         this.character.play(requestedMove, false, move.speed, true);
       }
     }
@@ -89,6 +93,7 @@ export class PlayerController {
     if (input.consumePressed('dodge') && this.stamina >= 20 && this.dodgeTimer <= 0 && grounded && !result.jumped && !this.move) {
       this.dodgeTimer = DODGE_DURATION;
       this.stamina -= 20;
+      if (moving) this.visual.rotation.y = Math.atan2(movement.x, movement.z);
       this.dodgeDirection.set(Math.sin(this.visual.rotation.y), 0, Math.cos(this.visual.rotation.y));
       result.dodged = true;
     }
@@ -128,6 +133,8 @@ export class PlayerController {
     const travel = Math.hypot(corrected.x, corrected.z);
     const onGait = moving && nowGrounded && !dodging && !this.move && this.jumpTimer === 0 && this.landTimer === 0 && travel > delta * .35;
     if (!onGait) this.footfalls.stop();
+    this.idleTime = moving || !nowGrounded || dodging || this.move || this.interactionTimer > 0
+      ? 0 : this.idleTime + delta;
     if (dodging) this.character.play('roll', false, 1.467 / DODGE_DURATION);
     else if (this.move) {
       const action = this.move.kind === 'freeze' ? freezeTime : bladeMoves[this.move.kind];
@@ -143,7 +150,7 @@ export class PlayerController {
       result.footstep = this.footfalls.advance(gait, delta, cadence);
       this.character.playLocomotion(gait, this.footfalls.phase);
     }
-    else this.character.play('idle');
+    else this.character.play(this.idleTime % 17 > 10 ? 'idle-alt' : 'idle');
     this.character.update(delta);
     return result;
   }
@@ -160,6 +167,26 @@ export class PlayerController {
   public respawn(position: THREE.Vector3): void {
     this.health = 100;
     this.stamina = 100;
+    this.relocate(position);
+  }
+
+  public setRiding(riding: boolean, position: THREE.Vector3, yaw: number): void {
+    this.collider.setEnabled(!riding);
+    this.relocate(position);
+    this.visual.rotation.y = yaw;
+    this.character.play(riding ? 'ride' : 'idle');
+  }
+
+  public rideFrame(position: THREE.Vector3, yaw: number, delta: number): void {
+    this.freezeCooldown = Math.max(0, this.freezeCooldown - delta);
+    this.body.setTranslation(position, true);
+    this.body.setNextKinematicTranslation(position);
+    this.visual.rotation.y = yaw;
+    this.character.update(delta);
+    this.syncVisual(delta);
+  }
+
+  public relocate(position: THREE.Vector3): void {
     this.verticalVelocity = 0;
     this.dodgeTimer = 0;
     this.move = undefined;
@@ -167,6 +194,7 @@ export class PlayerController {
     this.jumpTimer = 0;
     this.landTimer = 0;
     this.interactionTimer = 0;
+    this.idleTime = 0;
     this.character.setTimeGlow(0);
     this.body.setTranslation(position, true);
     this.body.setNextKinematicTranslation(position);

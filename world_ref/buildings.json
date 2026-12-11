@@ -1,0 +1,72 @@
+{
+  "dwelling": {
+    "model": "assets/buildings/dwelling.glb",
+    "footprint": [
+      8,
+      6
+    ],
+    "height": 7,
+    "front": "+Z",
+    "pivot": "ground_center"
+  },
+  "workshop": {
+    "model": "assets/buildings/workshop.glb",
+    "footprint": [
+      12,
+      10
+    ],
+    "height": 9,
+    "front": "+Z",
+    "pivot": "ground_center"
+  },
+  "trading_post": {
+    "model": "assets/buildings/trading_post.glb",
+    "footprint": [
+      8,
+      6
+    ],
+    "height": 7.5,
+    "front": "+Z",
+    "pivot": "ground_center"
+  },
+  "provisioner": {
+    "model": "assets/buildings/provisioner.glb",
+    "footprint": [
+      12,
+      10
+    ],
+    "height": 11.5,
+    "front": "+Z",
+    "pivot": "ground_center"
+  },
+  "guildhouse": {
+    "model": "assets/buildings/guildhouse.glb",
+    "footprint": [
+      14,
+      11
+    ],
+    "height": 10.5,
+    "front": "+Z",
+    "pivot": "ground_center"
+  },
+  "atelier": {
+    "model": "assets/buildings/atelier.glb",
+    "footprint": [
+      14,
+      10
+    ],
+    "height": 11.5,
+    "front": "+Z",
+    "pivot": "ground_center"
+  },
+  "shrine": {
+    "model": "assets/buildings/shrine.glb",
+    "footprint": [
+      30,
+      30
+    ],
+    "height": 24,
+    "front": "+Z",
+    "pivot": "ground_center"
+  }
+}

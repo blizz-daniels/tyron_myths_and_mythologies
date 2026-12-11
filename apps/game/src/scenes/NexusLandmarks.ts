@@ -5,7 +5,6 @@ const material = (color: number, metalness = 0) => new THREE.MeshStandardMateria
 const stone = material(0x77716b);
 const darkStone = material(0x4f4d55);
 const paleStone = material(0x9c8c7c);
-const masonry = [stone, paleStone, material(0x686466), material(0x82796d)];
 const plaster = material(0xc1a37e);
 const timber = material(0x583a2a);
 const dark = material(0x342a2b);
@@ -30,6 +29,7 @@ export const architecture = { stone, darkStone, paleStone, plaster, timber, dark
 
 export class Structure {
   private readonly parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  private readonly lanterns: THREE.Object3D[] = [];
   public readonly colliders: StructureCollider[] = [];
 
   public box(x: number, y: number, z: number, width: number, height: number, depth: number, finish: THREE.Material, roll = 0): void {
@@ -108,7 +108,15 @@ export class Structure {
     this.add(new THREE.TorusGeometry(radius, .125, 5, 12, Math.PI).translate(x, y, z), finish);
   }
 
+  public lanternAt(x: number, y: number, z: number): void {
+    const lantern = new THREE.Object3D();
+    lantern.position.set(x, y, z);
+    lantern.userData.nightLantern = true;
+    this.lanterns.push(lantern);
+  }
+
   public finish(group: THREE.Group): void {
+    if (this.lanterns.length) group.add(...this.lanterns);
     for (const [finish, shapes] of this.parts) {
       const geometry = mergeGeometries(shapes);
       for (const shape of shapes) shape.dispose();
@@ -212,7 +220,7 @@ export function steamWorkshop(): Landmark & { gear: THREE.Group; steam: THREE.Me
 
 export function shrine(): Landmark & { crystal: THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>; rings: THREE.Group } {
   const group = new THREE.Group();
-  group.name = 'Central Shrine of Nexus';
+  group.name = 'Lantern Lane shrine';
   const building = new Structure();
   building.column(0, .015, 0, 5.18, 5.42, 1.43, darkStone, 12, true);
   building.column(0, .78, 0, 5.13, 5.26, .24, paleStone, 12, true);
@@ -254,87 +262,4 @@ export function shrine(): Landmark & { crystal: THREE.Mesh<THREE.BufferGeometry,
   }
   group.add(crystal, rings);
   return { group, crystal, rings, colliders: building.colliders };
-}
-
-export function fortifications(heightAt: (x: number, z: number) => number): Landmark {
-  const group = new THREE.Group();
-  group.name = 'Nexus perimeter walls and east gate';
-  const building = new Structure();
-
-  function wallRun(alongX: boolean, across: number, from: number, to: number): void {
-    const segments = Math.ceil((to - from) / 7);
-    const length = (to - from) / segments;
-    const at = (along: number, side: number): [number, number] => alongX ? [along, across + side] : [across + side, along];
-    const courseBox = (along: number, y: number, side: number, width: number, height: number, depth: number, finish: THREE.Material): void => {
-      const [x, z] = at(along, side);
-      building.box(x, y, z, alongX ? width : depth, height, alongX ? depth : width, finish);
-    };
-    for (let section = 0; section < segments; section += 1) {
-      const left = from + section * length;
-      const right = left + length;
-      const center = (left + right) / 2;
-      const ground = [left, center, right].flatMap((along) => [-1.45, 0, 1.45].map((side) => heightAt(...at(along, side))));
-      const bottom = Math.min(...ground) - .6;
-      const top = Math.max(...ground) + 5.25;
-      const height = top - bottom;
-      const [x, z] = at(center, 0);
-      building.solidBox(x, (top + bottom) / 2, z, alongX ? length + .04 : 2.65, height, alongX ? 2.65 : length + .04, darkStone);
-      for (let row = 0; row < 8; row += 1) {
-        const pitch = length / 5;
-        const heightPerRow = height / 8;
-        for (let column = -1; column <= 5; column += 1) {
-          const edge = left + (column + (row % 2) * .5) * pitch;
-          const start = Math.max(left, edge);
-          const end = Math.min(right, edge + pitch);
-          if (end - start < .09) continue;
-          for (const face of [-1, 1]) {
-            courseBox((start + end) / 2, bottom + (row + .5) * heightPerRow, face * 1.325,
-              end - start - .035, heightPerRow - .045, .13, masonry[(row * 3 + column + section + 8) % masonry.length]);
-          }
-        }
-      }
-      courseBox(center, top + .1, 0, length, .2, 2.86, paleStone);
-      for (const side of [-1, 1]) {
-        const [merlonX, merlonZ] = at(center + side * length / 4, 0);
-        building.solidBox(merlonX, top + .49, merlonZ, alongX ? 1.45 : 2.65, .61, alongX ? 2.65 : 1.45, stone);
-      }
-    }
-  }
-
-  wallRun(true, -36, -42, 42);
-  wallRun(true, 36, -42, 42);
-  wallRun(false, -42, -36, 36);
-  wallRun(false, 42, -36, -7.2);
-  wallRun(false, 42, 7.2, 36);
-  const gateTop = heightAt(42, 0) + 6.7;
-  for (const [x, z] of [[-41, -35], [-41, 35], [41, -35], [41, 35], [42, -7.2], [42, 7.2]] as const) {
-    const foot = Math.min(...[-2.65, 2.65].flatMap((dx) => [-2.65, 2.65].map((dz) => heightAt(x + dx, z + dz)))) - .65;
-    const top = Math.max(heightAt(x, z) + 7.9, gateTop + .8);
-    building.solidBox(x, (foot + top) / 2, z, 5.35, top - foot, 5.35, stone);
-    building.box(x, top - 2.4, z, 5.45, .27, 5.45, darkStone);
-    building.box(x, top - .2, z, 5.72, .4, 5.72, paleStone);
-    for (const sign of [-1, 1]) {
-      for (const offset of [-1.85, 0, 1.85]) {
-        building.box(x + sign * 2.44, top + .35, z + offset, .7, .74, 1.16, stone);
-        building.box(x + offset, top + .35, z + sign * 2.44, 1.16, .74, .7, stone);
-      }
-    }
-  }
-  building.solidBox(42, gateTop - .54, 0, 3.2, 1.7, 13.1, darkStone);
-  for (const z of [-3.93, 3.93]) {
-    const bottom = heightAt(42, z) - .32;
-    const top = gateTop - 1.29;
-    building.solidBox(42, (bottom + top) / 2, z, 2.78, top - bottom, 1.1, paleStone);
-  }
-  for (const x of [40.36, 43.64]) {
-    building.box(x, gateTop - 1.31, 0, .31, .39, 9, timber);
-    building.box(x, gateTop + .48, 0, .32, .24, 13.2, paleStone);
-    for (const z of [-2.95, 2.95]) {
-      building.box(x, gateTop - 2.48, z, .12, 1.95, .82, cloth);
-      building.box(x, gateTop - 2.39, z, .15, .64, .085, brass);
-      building.box(x, gateTop - 2.39, z, .15, .08, .46, brass);
-    }
-  }
-  building.finish(group);
-  return { group, colliders: building.colliders };
 }

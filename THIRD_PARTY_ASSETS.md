@@ -3,7 +3,7 @@
 ## Quaternius Universal Animation Library
 
 - The Nexus characters use original model geometry based on the supplied concept sheet and the Quaternius humanoid skeleton.
-- The bundled GLBs use in-place clips for Martheous's locomotion, jump, roll, attack and interaction, and the residents' idle, talking and acknowledgement motions. [Library 1 Standard](https://quaternius.com/packs/universalanimationlibrary.html) · [Library 2 Standard](https://quaternius.com/packs/universalanimationlibrary2.html)
+- The bundled GLBs use in-place clips for Martheous's locomotion, alternate idle, jump, roll, attack, and interaction. Residents use regular, carrying, or formal walks, multiple idles, and talking or acknowledgement clips. [Library 1 Standard](https://quaternius.com/packs/universalanimationlibrary.html) · [Library 2 Standard](https://quaternius.com/packs/universalanimationlibrary2.html)
 - The animations and skeleton are [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). [Bundled license](third-party-licenses/Quaternius-Universal-Animation-Library-LICENSE.txt)
 
 To rebuild the seven character GLBs, extract the two Standard packs and use the in-place GLBs under `Unreal-Godot`.

@@ -24,17 +24,17 @@ const palettes = {
   elder: { skin: '#9a694c', hair: '#c9c3ae', shirt: '#62606c', coat: '#343540', lower: '#504237', trim: '#c5a15a', accent: '#87734f', width: 1.14 },
 };
 const playerClips = {
-  idle: 'Idle_Loop', jog: 'Jog_Fwd_Loop', sprint: 'Sprint_Loop', takeoff: 'Jump_Start',
+  idle: 'Idle_Loop', 'idle-alt': 'Idle_FoldArms_Loop', jog: 'Jog_Fwd_Loop', sprint: 'Sprint_Loop', takeoff: 'Jump_Start',
   airborne: 'Jump_Loop', land: 'Jump_Land', roll: 'Roll', attack: 'Sword_Regular_A', interact: 'Interact',
-  heavy: 'Sword_Attack', freeze: 'Spell_Simple_Shoot',
+  heavy: 'Sword_Attack', freeze: 'Spell_Simple_Shoot', ride: 'Sitting_Idle_Loop',
 };
 const civilianClips = {
-  worker: { idle: 'Idle_Loop', talk: 'Idle_Talking_Loop' },
-  villager: { idle: 'Idle_Loop', talk: 'Idle_Talking_Loop' },
-  mechanic: { idle: 'Idle_FoldArms_Loop', talk: 'Idle_Talking_Loop' },
-  merchant: { idle: 'Idle_Loop', talk: 'Idle_Talking_Loop' },
-  guard: { idle: 'Idle_Loop', talk: 'Yes' },
-  elder: { idle: 'Idle_Loop', talk: 'Yes' },
+  worker: { idle: 'Idle_Loop', 'idle-alt': 'Idle_FoldArms_Loop', walk: 'Walk_Loop', talk: 'Idle_Talking_Loop' },
+  villager: { idle: 'Idle_Loop', 'idle-alt': 'Idle_FoldArms_Loop', walk: 'Walk_Carry_Loop', talk: 'Idle_Talking_Loop' },
+  mechanic: { idle: 'Idle_FoldArms_Loop', 'idle-alt': 'Idle_Loop', walk: 'Walk_Loop', talk: 'Idle_Talking_Loop' },
+  merchant: { idle: 'Idle_Loop', 'idle-alt': 'Idle_FoldArms_Loop', walk: 'Walk_Loop', talk: 'Idle_Talking_Loop' },
+  guard: { idle: 'Idle_Loop', 'idle-alt': 'Idle_FoldArms_Loop', walk: 'Walk_Formal_Loop', talk: 'Yes' },
+  elder: { idle: 'Idle_Loop', 'idle-alt': 'Idle_No_Loop', walk: 'Walk_Formal_Loop', talk: 'Yes' },
 };
 
 const [libraryOnePath, libraryTwoPath, ...roles] = process.argv.slice(2);

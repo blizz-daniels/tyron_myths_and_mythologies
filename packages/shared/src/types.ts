@@ -26,13 +26,23 @@ export interface QuestProgress {
   readEchoes?: string[];
 }
 
+export interface SkiffSnapshot {
+  x: number;
+  z: number;
+  yaw: number;
+  mounted: boolean;
+}
+
 export interface PlayerSnapshot {
   version: 1;
+  world?: 'tyron-blueprint-v1' | 'tyron-capital-v2' | 'tyron-capital-v3' | 'tyron-capital-v4';
   position: Vec3Data;
   health: number;
   stamina: number;
   collectedItems: string[];
   questProgress?: QuestProgress;
+  worldTime?: number;
+  skiff?: SkiffSnapshot;
   savedAt: string;
 }
 

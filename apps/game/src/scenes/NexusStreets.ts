@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { SeededRandom } from '@tyron/shared/random';
 import { Structure, architecture, type Landmark } from './NexusLandmarks';
-import { streetEdgeDistance } from './NexusLayout';
+import { nexusOrigin, streetEdgeDistance } from './NexusLayout';
 import { shopLantern } from './NexusBuildings';
 
 const { stone, darkStone, paleStone, timber, brass, cloth } = architecture;
@@ -19,9 +19,9 @@ export function pavedStreets(heightAt: (x: number, z: number) => number): THREE.
   const random = new SeededRandom(18_804);
   for (let row = 0; row < 109; row += 1) {
     for (let col = 0; col < 135; col += 1) {
-      const x = -40.2 + (col + (row % 2) * .5) * .704;
-      const z = -33.2 + row * .615;
-      if (streetEdgeDistance(x, z) > -.18 || Math.hypot(x, z) < 5.15) continue;
+      const x = nexusOrigin.x - 40.2 + (col + (row % 2) * .5) * .704;
+      const z = nexusOrigin.z - 33.2 + row * .615;
+      if (streetEdgeDistance(x, z) > -.18 || Math.hypot(x - nexusOrigin.x, z - nexusOrigin.z) < 5.15) continue;
       const dx = random.range(.27, .331);
       const dz = random.range(.238, .288);
       const color = stones[random.integer(0, stones.length - 1)];
@@ -120,7 +120,7 @@ export function streetLamp(): Landmark {
   return { group, colliders: pieces.colliders };
 }
 
-export function addShopPlaque(group: THREE.Group, title: string, x: number, y: number, z: number): void {
+export function addShopPlaque(group: THREE.Group, title: string, x: number, y: number, z: number, width = 2.82): void {
   if (typeof document === 'undefined') return;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -140,7 +140,7 @@ export function addShopPlaque(group: THREE.Group, title: string, x: number, y: n
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const material = new THREE.MeshBasicMaterial({ map: texture });
-  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(2.82, .61), material);
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(width, width * .216), material);
   plaque.name = title + ' plaque';
   plaque.position.set(x, y, z);
   plaque.userData.disposeMaterial = true;

@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { hashCoordinates, SeededRandom } from '@tyron/shared/random';
-import { STARTING_WORLD } from '@tyron/shared/world';
-import { cargoLiftSite, streetEdgeDistance, villageElevation } from './NexusLayout';
+import { BlueprintWorld, loadBlueprintAssets } from '../world/BlueprintWorld';
+import { CityDistricts } from '../world/CityDistricts';
+import { cityCoreContains } from '../world/CityPlans';
+import { tyronBlueprint } from '../world/TyronBlueprint';
+import { nexusDistrictContains, streetEdgeDistance } from './NexusLayout';
 import { createTerrainSurface, TERRAIN_TILE_SIZE } from './TerrainSurface';
 
 interface TerrainChunk {
@@ -11,23 +14,27 @@ interface TerrainChunk {
   body: RAPIER.RigidBody;
 }
 
-const TREE_TRUNK = new THREE.MeshStandardMaterial({ color: 0x5b4230, flatShading: true });
-const TREE_LEAVES = new THREE.MeshStandardMaterial({ color: 0x31583d, flatShading: true });
 const MEADOW_GRASS = new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide });
 const grassTints = [0x5b8b44, 0x719d55, 0x477d59, 0x9fbc61].map((color) => new THREE.Color(color));
 
 export class TerrainSystem {
+  public readonly cities: CityDistricts;
   private readonly chunks = new Map<string, TerrainChunk>();
-  private readonly chunkSize = STARTING_WORLD.chunkSize;
-  private readonly segments = 32;
+  private readonly chunkSize = tyronBlueprint.size;
+  private readonly segments = 16;
   private readonly surface = createTerrainSurface();
+  private readonly blueprint: BlueprintWorld;
   private streamRadius = 1;
 
   public constructor(
     private readonly scene: THREE.Scene,
     private readonly physics: RAPIER.World,
     private readonly rapier: typeof RAPIER,
-  ) {}
+    assets?: Awaited<ReturnType<typeof loadBlueprintAssets>>, items: string[] = [],
+  ) {
+    this.blueprint = new BlueprintWorld(physics, rapier, assets);
+    this.cities = new CityDistricts(scene, physics, rapier, items);
+  }
 
   public setRenderDistance(distance: 1 | 2 | 3): void { this.streamRadius = distance; }
 
@@ -48,37 +55,30 @@ export class TerrainSystem {
       if (!required.has(key)) {
         this.scene.remove(chunk.mesh, chunk.decorations);
         chunk.mesh.geometry.dispose();
-        this.disposeDecorations(chunk.decorations);
+        this.cities.unmount(chunk.decorations);
+        this.blueprint.disposeChunk(chunk.decorations);
         this.physics.removeRigidBody(chunk.body);
         this.chunks.delete(key);
       }
     }
   }
 
-  public getHeight(x: number, z: number): number {
-    // Sample the same triangle as the render mesh and heightfield between grid vertices.
-    const step = this.chunkSize / this.segments;
-    const left = Math.floor(x / step) * step;
-    const top = Math.floor(z / step) * step;
-    const u = (x - left) / step;
-    const v = (z - top) / step;
-    const b = villageElevation(left + step, top);
-    const c = villageElevation(left, top + step);
-    if (u + v <= 1) return villageElevation(left, top) * (1 - u - v) + b * u + c * v;
-    return villageElevation(left + step, top + step) * (u + v - 1) + b * (1 - v) + c * (1 - u);
-  }
+  public getHeight(_x: number, _z: number): number { return tyronBlueprint.floor; }
+  public updateResidents(delta: number): void { this.blueprint.update(delta); }
 
   public get loadedChunkCount(): number { return this.chunks.size; }
 
   public dispose(): void {
+    this.cities.dispose();
     for (const chunk of this.chunks.values()) {
       this.scene.remove(chunk.mesh, chunk.decorations);
       chunk.mesh.geometry.dispose();
-      this.disposeDecorations(chunk.decorations);
+      this.blueprint.disposeChunk(chunk.decorations);
       this.physics.removeRigidBody(chunk.body);
     }
     this.chunks.clear();
     this.surface.dispose();
+    this.blueprint.dispose();
   }
 
   private createChunk(chunkX: number, chunkZ: number): TerrainChunk {
@@ -89,9 +89,8 @@ export class TerrainSystem {
     const colors = new Float32Array(vertexSide * vertexSide * 3);
     const uvs = new Float32Array(vertexSide * vertexSide * 2);
     const cover = new Float32Array(vertexSide * vertexSide);
-    // Three.js is filled row-major (z then x); Rapier's heightfield API expects
-    // the same samples in column-major order (x then z).
-    const physicsHeights = new Float32Array(vertexSide * vertexSide);
+    const height = tyronBlueprint.floor;
+    const physicsHeights = new Float32Array(vertexSide * vertexSide).fill(height);
     const indices: number[] = [];
     const originX = chunkX * size;
     const originZ = chunkZ * size;
@@ -100,8 +99,6 @@ export class TerrainSystem {
         const index = z * vertexSide + x;
         const worldX = originX + x / this.segments * size;
         const worldZ = originZ + z / this.segments * size;
-        const height = villageElevation(worldX, worldZ);
-        physicsHeights[x * vertexSide + z] = height;
         positions[index * 3] = x / this.segments * size - half;
         positions[index * 3 + 1] = height;
         positions[index * 3 + 2] = z / this.segments * size - half;
@@ -134,41 +131,12 @@ export class TerrainSystem {
     );
     collider.setFriction(1.2);
     this.physics.createCollider(collider, body);
-    const decorations = this.createDecorations(chunkX, chunkZ, body);
+    const decorations = this.blueprint.buildChunk(chunkX, chunkZ, body);
+    this.cities.mount(chunkX, chunkZ, decorations);
+    const random = new SeededRandom(hashCoordinates(tyronBlueprint.map.world.seed, chunkX, chunkZ));
+    this.addGrassClumps(decorations, random, originX, originZ);
     this.scene.add(mesh, decorations);
     return { mesh, decorations, body };
-  }
-
-  private createDecorations(chunkX: number, chunkZ: number, body: RAPIER.RigidBody): THREE.Group {
-    const group = new THREE.Group();
-    const random = new SeededRandom(hashCoordinates(STARTING_WORLD.seed, chunkX, chunkZ));
-    const originX = chunkX * this.chunkSize;
-    const originZ = chunkZ * this.chunkSize;
-    for (let i = 0; i < 13; i += 1) {
-      const x = originX + random.range(5, this.chunkSize - 5);
-      const z = originZ + random.range(5, this.chunkSize - 5);
-      // Preserve a clear village footprint and road to the east gate.
-      if ((Math.abs(x) < 48 && Math.abs(z) < 42) || (x > 42 && x < 77 && Math.abs(z) < 4)
-        || (Math.abs(x - cargoLiftSite.x) < 6 && Math.abs(z - cargoLiftSite.z) < 4.2)) continue;
-      const height = this.getHeight(x, z);
-      const tree = new THREE.Group();
-      const scale = random.range(0.65, 1.2);
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * scale, 0.22 * scale, 2.2 * scale, 5), TREE_TRUNK);
-      trunk.position.y = 1.1 * scale;
-      const crown = new THREE.Mesh(new THREE.ConeGeometry(1.15 * scale, 3.4 * scale, 6), TREE_LEAVES);
-      crown.position.y = 3.1 * scale;
-      tree.add(trunk, crown);
-      tree.position.set(x, height, z);
-      tree.rotation.y = random.range(0, Math.PI * 2);
-      trunk.castShadow = true;
-      crown.castShadow = true;
-      group.add(tree);
-      const trunkCollider = this.rapier.ColliderDesc.cylinder(1.1 * scale, .2 * scale)
-        .setTranslation(x - originX - this.chunkSize / 2, height + 1.1 * scale, z - originZ - this.chunkSize / 2);
-      this.physics.createCollider(trunkCollider, body);
-    }
-    this.addGrassClumps(group, random, originX, originZ);
-    return group;
   }
 
   private addGrassClumps(group: THREE.Group, random: SeededRandom, originX: number, originZ: number): void {
@@ -199,7 +167,7 @@ export class TerrainSystem {
       const x = originX + random.range(0, this.chunkSize);
       const z = originZ + random.range(0, this.chunkSize);
       const height = this.getHeight(x, z);
-      if (this.grassCoverage(x, z, height) < .7 || Math.hypot(x, z) < 7.5) continue;
+      if (tyronBlueprint.isPaved(x, z, .6) || cityCoreContains(x, z) || this.grassCoverage(x, z, height) < .7) continue;
       transform.position.set(x, height - .015, z);
       transform.rotation.y = random.range(0, Math.PI * 2);
       transform.scale.setScalar(random.range(.55, 1.45));
@@ -221,14 +189,8 @@ export class TerrainSystem {
 
   private grassCoverage(x: number, z: number, height: number): number {
     const edge = .25 * Math.sin(x * 1.13 + z * .37);
-    const roadCover = THREE.MathUtils.smoothstep(streetEdgeDistance(x, z) + edge, -.4, 1.75);
+    const roadCover = nexusDistrictContains(x, z) ? THREE.MathUtils.smoothstep(streetEdgeDistance(x, z) + edge, -.4, 1.75) : 1;
     return Math.min(roadCover, 1 - .4 * THREE.MathUtils.smoothstep(height, 3.2, 5));
   }
 
-  private disposeDecorations(group: THREE.Group): void {
-    group.traverse((node) => {
-      if (node instanceof THREE.Mesh) node.geometry.dispose();
-      if (node instanceof THREE.InstancedMesh) node.dispose();
-    });
-  }
 }

@@ -1,11 +1,14 @@
 /// <reference types="vite/client" />
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { CapeCloth } from './CapeCloth';
 import type { Gait } from './FootfallClock';
 
 export type NexusRole = 'martheous' | 'worker' | 'villager' | 'mechanic' | 'merchant' | 'guard' | 'elder';
+type Locomotion = Gait | 'walk';
+const residentAssets = new Map<NexusRole, Promise<GLTF>>();
 
 const clothing: Record<NexusRole, number> = {
   martheous: 0x813338, worker: 0x766348, villager: 0x44534f, mechanic: 0x806344,
@@ -58,10 +61,13 @@ export class NexusCharacter {
     action.setLoop(repeat ? THREE.LoopRepeat : THREE.LoopOnce, repeat ? Infinity : 1);
     action.clampWhenFinished = !repeat;
     action.play();
-    if (previous && previous !== action) action.crossFadeFrom(previous, .11, false);
+    if (previous && previous !== action) {
+      const blend = name === 'idle' || name === 'idle-alt' || name === 'walk' || name === 'jog' || name === 'sprint' ? .21 : .1;
+      action.crossFadeFrom(previous, blend, false);
+    }
   }
 
-  public playLocomotion(gait: Gait, phase: number): void {
+  public playLocomotion(gait: Locomotion, phase: number): void {
     this.play(gait, true, 0);
     this.locomotionPhase = phase;
     const action = this.actions.get(gait);
@@ -82,23 +88,36 @@ export class NexusCharacter {
     this.mixer?.stopAllAction();
     if (this.model) this.mixer?.uncacheRoot(this.model);
     this.cape?.dispose();
-    this.disposeModel(this.visual);
+    this.disposeModel(this.visual, this.role !== 'martheous' && this.model !== undefined);
   }
 
   private async load(): Promise<void> {
-    const asset = await new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}assets/nexus-characters/${this.role}.glb`);
-    const model = asset.scene;
+    const resident = this.role !== 'martheous';
+    const source = () => new GLTFLoader().loadAsync(`${import.meta.env.BASE_URL}assets/nexus-characters/${this.role}.glb`);
+    let pending = resident ? residentAssets.get(this.role) : undefined;
+    if (!pending) {
+      pending = source();
+      if (resident) {
+        pending = pending.catch((error: unknown) => {
+          residentAssets.delete(this.role);
+          throw error;
+        });
+        residentAssets.set(this.role, pending);
+      }
+    }
+    const asset = await pending;
     if (this.disposed) {
-      this.disposeModel(model);
+      if (!resident) this.disposeModel(asset.scene);
       return;
     }
+    const model = resident ? clone(asset.scene) as THREE.Group : asset.scene;
     model.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       object.castShadow = true;
       object.receiveShadow = true;
       if (object instanceof THREE.SkinnedMesh) object.frustumCulled = false;
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-        if (material instanceof THREE.MeshStandardMaterial && material.name.startsWith('Time energy')) this.timeMaterials.add(material);
+        if (!resident && material instanceof THREE.MeshStandardMaterial && material.name.startsWith('Time energy')) this.timeMaterials.add(material);
       }
     });
     this.model = model;
@@ -116,21 +135,23 @@ export class NexusCharacter {
         if (this.cape) for (const preview of previews) preview.visible = false;
       }
     }
-    if (this.locomotionPhase !== undefined) this.playLocomotion(this.current.name as Gait, this.locomotionPhase);
+    if (this.locomotionPhase !== undefined) this.playLocomotion(this.current.name as Locomotion, this.locomotionPhase);
     else this.play(this.current.name, this.current.repeat, this.current.speed);
     this.setTimeGlow(this.glow);
     this.mixer.update(0);
     this.updateCape(0);
   }
 
-  private disposeModel(model: THREE.Object3D): void {
+  private disposeModel(model: THREE.Object3D, shared = false): void {
     const skeletons = new Set<THREE.Skeleton>();
     const materials = new Set<THREE.Material>();
     model.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
-      object.geometry.dispose();
       if (object instanceof THREE.SkinnedMesh) skeletons.add(object.skeleton);
-      for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
+      if (!shared) {
+        object.geometry.dispose();
+        for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
+      }
     });
     for (const skeleton of skeletons) skeleton.dispose();
     for (const material of materials) material.dispose();

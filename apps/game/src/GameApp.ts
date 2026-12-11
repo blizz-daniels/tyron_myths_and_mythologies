@@ -6,6 +6,8 @@ import { DEFAULT_SETTINGS, type GameSettings } from '@tyron/shared/types';
 import { GameAudio } from './audio/GameAudio';
 import { GameScene } from './scenes/GameScene';
 import { Hud } from './ui/Hud';
+import { loadBlueprintAssets } from './world/BlueprintWorld';
+import type { Destination } from './world/CityPlans';
 
 export class GameApp {
   private readonly renderer: THREE.WebGLRenderer;
@@ -39,6 +41,8 @@ export class GameApp {
       resume: () => this.resume(),
       pause: () => this.pause(),
       save: () => { void this.save(); },
+      map: () => this.openMap(),
+      travel: (destination) => this.travel(destination),
       previewAudio: () => this.audio.preview(),
       settingsChanged: (changes) => { void this.updateSettings(changes); },
     });
@@ -99,7 +103,7 @@ export class GameApp {
         return;
       }
       await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-      const game = new GameScene(snapshot);
+      const game = new GameScene(snapshot, await loadBlueprintAssets());
       this.game?.dispose();
       this.game = game;
       game.configure(this.settings);
@@ -131,6 +135,7 @@ export class GameApp {
   private simulate(delta: number): void {
     if (!this.game) return;
     if (this.input.consumePressed('pause')) { this.pause(); return; }
+    if (this.input.consumePressed('map')) { this.openMap(); return; }
     if (this.input.consumePressed('save')) void this.save();
     const state = this.game.simulate(delta, this.input);
     this.hud.update(state);
@@ -139,6 +144,7 @@ export class GameApp {
     if (state.voice) this.audio.voice(state.voice);
     if (state.releasedMove) this.audio.move(state.releasedMove);
     if (state.compassScanned) this.audio.compassScan();
+    this.audio.updateMotor(state.vehicle);
     this.audio.updatePrism(this.game.player.position, this.game.village.prismPosition, this.game.camera.yaw);
   }
 
@@ -183,6 +189,19 @@ export class GameApp {
     this.hud.showPause();
   }
 
+  private openMap(): void {
+    if (!this.game) return;
+    this.pause();
+    this.hud.showMap(this.game.mapState());
+  }
+
+  private travel(destination: Destination): void {
+    if (!this.game || !this.hud.mapOpen) return;
+    const location = this.game.travel(destination);
+    this.resume();
+    this.hud.toast(location);
+  }
+
   private readonly resize = (): void => {
     const width = window.innerWidth;
     const height = window.innerHeight;
@@ -200,7 +219,7 @@ export class GameApp {
   };
 
   private readonly onMenuKeyDown = (event: KeyboardEvent): void => {
-    if (event.code !== 'Escape' || event.repeat || this.running) return;
+    if (event.code !== 'Escape' || event.repeat || this.running || this.hud.mapOpen) return;
     if (!this.hud.closePanel()) this.resume();
   };
 

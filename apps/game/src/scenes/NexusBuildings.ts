@@ -57,20 +57,21 @@ const stock = {
   home: { title: 'Examine the hearth', line: 'The kettle is warm. The next batch of bread is resting beneath a linen cloth.' },
 } satisfies Record<LotKind, { title: string; line: string }>;
 
-export function buildShop(lot: TownLot): ShopInterior {
+export function buildShop(lot: TownLot, palette?: { roof: THREE.Material[]; banner: THREE.Material; wall: THREE.Material }): ShopInterior {
   const group = new THREE.Group();
   group.name = lot.name;
   const shell = new Structure();
   const { width, depth } = lot;
   const hw = width / 2;
   const hd = depth / 2;
-  const style = styles[lot.kind];
+  const standard = styles[lot.kind];
+  const style = palette ? { ...standard, roof: palette.roof, banner: palette.banner, awning: palette.banner } : standard;
   const upstairs = lot.kind !== 'home';
   const front = hd - .15;
   const openingTop = GROUND_FLOOR + doorwayHeight;
   const wall = .36;
   const middle = (style.eaves - .08) / 2;
-  const brickwork = lot.kind === 'atelier' || lot.kind === 'guildhouse' ? paleStone : plaster;
+  const brickwork = palette?.wall ?? (lot.kind === 'atelier' || lot.kind === 'guildhouse' ? paleStone : plaster);
   shell.solidBox(0, -.32, 0, width, 1, depth, darkStone);
   plankFloor(shell, -hw + .15, hw - .15, -hd + .15, hd - .15, GROUND_FLOOR);
   shell.solidBox(0, middle, -hd + .16, width, style.eaves + .08, wall, brickwork);
@@ -423,6 +424,7 @@ function tradeCart(shell: Structure, x: number, z: number): void {
 }
 
 export function shopLantern(shell: Structure, x: number, y: number, z: number): void {
+  shell.lanternAt(x, y + .07, z);
   shell.column(x, y + .07, z, .128, .10, .27, glass, 6);
   shell.column(x, y + .253, z, .06, .167, .13, iron, 6);
   shell.column(x, y - .077, z, .148, .111, .055, iron, 6);

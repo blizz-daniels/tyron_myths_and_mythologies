@@ -19,13 +19,12 @@ const glowMaterial = (color: number, opacity: number) => new THREE.MeshBasicMate
 
 export class WorldEffects {
   private readonly group = new THREE.Group();
-  private readonly sky = this.createSky();
   private readonly motes = this.createMotes();
   private readonly effects: Effect[] = [];
   private time = 0;
 
   public constructor(scene: THREE.Scene) {
-    this.group.add(this.sky, this.motes);
+    this.group.add(this.motes);
     scene.add(this.group);
   }
 
@@ -124,7 +123,6 @@ export class WorldEffects {
 
   public update(delta: number, player: THREE.Vector3, heightAt: (x: number, z: number) => number): void {
     this.time += delta;
-    this.sky.position.copy(player);
     this.motes.position.set(player.x, heightAt(player.x, player.z), player.z);
     this.motes.material.uniforms.elapsed.value = this.time;
     this.motes.material.uniforms.anchor.value.set(player.x, player.z);
@@ -210,29 +208,4 @@ export class WorldEffects {
     return motes;
   }
 
-  private createSky(): THREE.Mesh {
-    const sky = new THREE.Mesh(new THREE.SphereGeometry(230, 32, 18), new THREE.ShaderMaterial({
-      side: THREE.BackSide, depthWrite: false, toneMapped: false,
-      vertexShader: `
-        varying vec3 direction;
-        void main() {
-          direction = position;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }`,
-      fragmentShader: `
-        varying vec3 direction;
-        void main() {
-          vec3 dir = normalize(direction);
-          float height = smoothstep(-0.08, 0.82, dir.y);
-          vec3 sky = mix(vec3(0.86, 0.91, 0.88), vec3(0.29, 0.60, 0.83), height);
-          float sun = max(0.0, dot(dir, normalize(vec3(-0.62, 0.36, 0.38))));
-          sky += vec3(0.19, 0.15, 0.06) * pow(sun, 9.0);
-          sky = mix(sky, vec3(1.0, 0.95, 0.75), smoothstep(0.9986, 0.9993, sun));
-          gl_FragColor = vec4(sky, 1.0);
-        }`,
-    }));
-    sky.frustumCulled = false;
-    sky.renderOrder = -10;
-    return sky;
-  }
 }

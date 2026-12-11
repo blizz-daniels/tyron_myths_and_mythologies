@@ -1,0 +1,20 @@
+{
+  "seed": 42081,
+  "coverageTarget": 0.35,
+  "actualZoneFraction": 0.35048434439666065,
+  "spacingMeters": 4,
+  "assets": [
+    {
+      "id": "bush",
+      "model": "assets/nature/bush.glb",
+      "weight": 0.7
+    },
+    {
+      "id": "tree",
+      "model": "assets/nature/tree.glb",
+      "weight": 0.3
+    }
+  ],
+  "avoidRoads": true,
+  "avoidPlots": true
+}

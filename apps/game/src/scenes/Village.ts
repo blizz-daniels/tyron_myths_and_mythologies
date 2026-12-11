@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { bladeMoves, freezeTime, SCRAP_CREATURE_HEALTH, type BladeMove } from '../gameplay/CombatMoves';
 import { NexusCharacter, type NexusRole } from '../gameplay/NexusCharacter';
-import { fortifications, shrine, steamWorkshop, type StructureCollider } from './NexusLandmarks';
+import { ResidentMotion } from '../gameplay/ResidentMotion';
+import { shrine, steamWorkshop, type StructureCollider } from './NexusLandmarks';
 import { buildShop, GROUND_FLOOR, UPPER_FLOOR, type ShopInterior } from './NexusBuildings';
 import { CargoLift } from './CargoLift';
 import { NexusDoor } from './NexusDoor';
-import { townLots, workshopSite } from './NexusLayout';
+import { nexusOrigin, nexusPoint, townLots, workshopSite } from './NexusLayout';
 import { addShopPlaque, marketStall, noticeBoard, pavedStreets, streetLamp, villageWell } from './NexusStreets';
 
 export interface Interactable {
@@ -23,11 +24,8 @@ export interface Interactable {
 }
 
 interface Resident {
-  character: NexusCharacter;
   interaction: Interactable;
-  homeYaw: number;
-  talkingFor: number;
-  repeatTalk: boolean;
+  motion: ResidentMotion;
 }
 
 interface Interior {
@@ -50,7 +48,7 @@ const brass = new THREE.MeshStandardMaterial({ color: 0xb38a3f, metalness: .55, 
 
 const residents = [
   { role: 'elder', id: 'guide', title: 'Village elder', x: -10, z: -5, yaw: -1.85, scale: 1.12,
-    line: 'Elder: Beyond the east gate, a scrap-creature has been troubling travelers. Bring back its core.' },
+    line: 'Elder: On the east road, a scrap-creature has been troubling travelers. Bring back its core.' },
   { role: 'worker', id: 'worker', title: 'Young worker', x: -20, z: -11, yaw: 1.28, scale: 1.12,
     line: 'Young worker: I keep the homes supplied. The workshop goes through more charcoal than all of them together.' },
   { role: 'villager', id: 'villager', title: 'Villager with a basket', x: -15, z: .5, yaw: 2.73, scale: 1.06,
@@ -59,8 +57,8 @@ const residents = [
     line: 'Mechanic: Hear that hiss? That is the pressure valve. Give the brass wheel room to turn.' },
   { role: 'merchant', id: 'merchant', title: 'Merchant', x: -3, z: 8.6, yaw: -2.28, scale: 1.17,
     line: 'Merchant: Cloth, grain, and fittings. I can usually find whoever has the piece you need.' },
-  { role: 'guard', id: 'guard', title: 'Gate guard', x: 36, z: -2, yaw: -1.29, scale: 1.18,
-    line: 'Guard: The east gate is open. Keep to the road until you clear the wall.' },
+  { role: 'guard', id: 'guard', title: 'Road guard', x: 36, z: -2, yaw: -1.29, scale: 1.18,
+    line: 'Guard: Keep to the east road. The old cargo lift is past the market.' },
   { role: 'worker', id: 'east-courier', title: 'Tariq the courier', x: 31.8, z: 4.35, yaw: -2.3, scale: 1.01,
     line: 'Tariq: Follow the slate roofs north to the alchemists. The red roofs by the gate are for provisions.' },
   { role: 'villager', id: 'market-grower', title: 'Nura the grower', x: 23.3, z: 7.1, yaw: .62, scale: 1.11,
@@ -68,6 +66,12 @@ const residents = [
   { role: 'elder', id: 'square-steward', title: 'Ilyas the steward', x: -2.65, z: 15.3, yaw: .7, scale: 1.05,
     line: 'Ilyas: From the shrine, follow the south road to the guild. The contracts ledger and the taproom are downstairs.' },
 ] satisfies ReadonlyArray<ResidentIdentity & { x: number; z: number }>;
+
+const residentRoutes: Record<string, readonly (readonly [number, number])[]> = {
+  worker: [[-18, -8], [-14, -7], [-12, -8], [-17, -9]],
+  villager: [[-14, 4], [-12, 9], [-8, 10], [-13, 6]],
+  guard: [[39, 1], [48, 1.4], [48, -1.7], [40, -2.8]],
+};
 
 const shopkeepers: Record<string, Pick<ResidentIdentity, 'role' | 'title' | 'line'>> = {
   provisioner: { role: 'villager', title: 'Safiya the provisioner', line: 'Safiya: Field salves below, the spare bed above. Please ask before opening a violet vial.' },
@@ -106,8 +110,6 @@ export class Village {
     private readonly heightAt: (x: number, z: number) => number,
   ) {
     this.group.name = 'nexus-village';
-    const walls = fortifications(this.heightAt);
-    this.placeStructure(walls.group, walls.colliders);
     this.placeLandmarks();
     this.placeBuildings();
     this.placeStreetFurniture();
@@ -134,10 +136,10 @@ export class Village {
     this.interactables.push(this.enemyInteraction);
   }
 
-  public nearest(position: THREE.Vector3): Interactable | undefined {
+  public nearest(position: THREE.Vector3, other: readonly Interactable[] = []): Interactable | undefined {
     let closest: Interactable | undefined;
     let bestDistance = Infinity;
-    for (const target of this.interactables) {
+    for (const target of [...this.interactables, ...other]) {
       if (target === this.enemyInteraction && this.enemyHealth === 0) continue;
       const height = Math.abs(position.y - target.position.y);
       if (height > (target.floorRange ?? 2.3) || (target.available && !target.available(position))) continue;
@@ -153,12 +155,7 @@ export class Village {
   public interact(target: Interactable, player: THREE.Vector3): string {
     if (target.activate) return target.activate(player);
     const resident = this.residents.find(({ interaction }) => interaction === target);
-    if (resident) {
-      const visual = resident.character.visual;
-      visual.rotation.y = Math.atan2(player.x - visual.position.x, player.z - visual.position.z);
-      resident.talkingFor = 2.95;
-      resident.character.play('talk', resident.repeatTalk, 1, true);
-    }
+    resident?.motion.talk(player);
     if (target.id === 'workshop') this.workshopActive = 4;
     if (target.id === 'shrine') this.shrineActive = 4;
     return target.message;
@@ -172,17 +169,7 @@ export class Village {
       door.update(delta, player);
       doorway.label = door.label;
     }
-    for (const resident of this.residents) {
-      if (resident.talkingFor > 0) {
-        resident.talkingFor -= delta;
-        if (resident.talkingFor <= 0) resident.character.play('idle');
-      } else {
-        const rotation = resident.character.visual.rotation;
-        const difference = resident.homeYaw - rotation.y;
-        rotation.y += Math.atan2(Math.sin(difference), Math.cos(difference)) * Math.min(1, 5 * delta);
-      }
-      resident.character.update(delta);
-    }
+    for (const { motion } of this.residents) motion.update(delta, player);
     this.time += delta;
     this.workshopActive = Math.max(0, this.workshopActive - delta);
     this.shrineActive = Math.max(0, this.shrineActive - delta);
@@ -259,9 +246,9 @@ export class Village {
     this.scene.remove(this.group);
     for (const { door } of this.interiors) door.dispose(this.physics);
     for (const body of this.physicsBodies) this.physics.removeRigidBody(body);
-    for (const { character } of this.residents) {
-      this.group.remove(character.visual);
-      character.dispose();
+    for (const { motion } of this.residents) {
+      this.group.remove(motion.character.visual);
+      motion.dispose();
     }
     this.group.traverse((node) => {
       if (!(node instanceof THREE.Mesh)) return;
@@ -283,14 +270,14 @@ export class Village {
     const workshop = this.workshop.group;
     workshop.position.set(x, this.heightAt(x, z), z);
     this.placeStructure(workshop, this.workshop.colliders);
-    this.addLandmark('workshop', 'Inspect the arcane steam workshop', x, z + 4.6, 2.65,
+    this.addLandmark('workshop', 'Inspect the arcane steam workshop', -28, -19.4, 2.65,
       'Arcane steam workshop: The pressure climbs, and the brass gear spins faster.');
 
     const shrine = this.shrine.group;
-    shrine.position.y = this.heightAt(0, 0);
+    this.placeAt(shrine, nexusOrigin.x, nexusOrigin.z);
     this.placeStructure(shrine, this.shrine.colliders);
-    this.addLandmark('shrine', 'Touch the Central Shrine of Nexus', 0, 0, 6.9,
-      'Central Shrine of Nexus: The crystal brightens, and the rings answer with a low hum.');
+    this.addLandmark('shrine', 'Touch the Lantern Lane shrine', 0, 0, 6.9,
+      'Lantern Lane shrine: The crystal brightens, and the rings answer with a low hum.');
   }
 
   private placeBuildings(): void {
@@ -345,19 +332,19 @@ export class Village {
   private placeStreetFurniture(): void {
     this.group.add(pavedStreets(this.heightAt));
     const well = villageWell();
-    well.group.position.set(-18.32, this.heightAt(-18.32, 2.2), 2.2);
+    this.placeAt(well.group, nexusOrigin.x - 18.32, nexusOrigin.z + 2.2);
     this.placeStructure(well.group, well.colliders);
     this.addLandmark('lane-well', 'Inspect the Lantern Lane well', -17.01, 2.22, 1.85,
       'Lantern Lane well. The north road leads to the provisioner and the workshop. Follow the paving southeast toward the Guildhouse.');
     const board = noticeBoard();
-    board.group.position.set(4.98, this.heightAt(4.98, 14.34), 14.34);
+    this.placeAt(board.group, nexusOrigin.x + 4.98, nexusOrigin.z + 14.34);
     board.group.rotation.y = Math.PI;
     this.placeStructure(board.group, board.colliders);
     this.addLandmark('square-board', 'Read the South Square notice board', 4.98, 13.05, 1.9,
       'Nexus guide · North lane: Arcane Provisioner and Atelier. South Square: Merchant Guildhouse. East Market: General Goods and Nexus Trading Post.');
     for (const [index, [x, z]] of [[23.15, 9.72], [26.24, 6.87]].entries()) {
       const stall = marketStall(index);
-      stall.group.position.set(x, this.heightAt(x, z), z);
+      this.placeAt(stall.group, nexusOrigin.x + x, nexusOrigin.z + z);
       stall.group.rotation.y = index ? Math.PI / 2 : Math.PI;
       this.placeStructure(stall.group, stall.colliders);
       this.addLandmark(`market-stall-${index}`, index ? 'Inspect the spice stall' : 'Inspect the orchard stall',
@@ -366,7 +353,7 @@ export class Village {
     }
     for (const [x, z] of [[-24, -13.5], [-13, -12.7], [11.6, -11.7], [24.2, -6.9], [11.35, 4.1], [-10.55, 9.55], [1.9, 15.82], [32.7, 7.6]]) {
       const lamp = streetLamp();
-      lamp.group.position.set(x, this.heightAt(x, z), z);
+      this.placeAt(lamp.group, nexusOrigin.x + x, nexusOrigin.z + z);
       this.placeStructure(lamp.group, lamp.colliders);
     }
   }
@@ -381,30 +368,33 @@ export class Village {
   }
 
   private addLandmark(id: string, label: string, x: number, z: number, range: number, message: string): void {
-    this.interactables.push({ id, label, position: new THREE.Vector3(x, this.heightAt(x, z) + 1.1, z), range, message });
+    const point = nexusPoint(x, z);
+    this.interactables.push({ id, label, position: new THREE.Vector3(point.x, this.heightAt(point.x, point.z) + 1.1, point.z), range, message });
   }
 
   private addResidents(): void {
     for (const data of residents) {
-      this.spawnResident(data, new THREE.Vector3(data.x, this.heightAt(data.x, data.z), data.z));
+      const { x, z } = nexusPoint(data.x, data.z);
+      const waypoints = residentRoutes[data.id]?.map(([routeX, routeZ]): [number, number] => {
+        const point = nexusPoint(routeX, routeZ);
+        return [point.x, point.z];
+      });
+      this.spawnResident(data, new THREE.Vector3(x, this.heightAt(x, z), z), undefined, waypoints);
     }
   }
 
-  private spawnResident(data: ResidentIdentity, position: THREE.Vector3, available?: Interactable['available']): void {
+  private spawnResident(data: ResidentIdentity, position: THREE.Vector3, available?: Interactable['available'],
+    waypoints?: readonly (readonly [number, number])[]): void {
     const character = new NexusCharacter(data.role, data.scale);
     character.visual.position.copy(position);
     character.visual.rotation.y = data.yaw;
     this.group.add(character.visual);
-    const body = this.physics.createRigidBody(this.rapier.RigidBodyDesc.fixed()
-      .setTranslation(position.x, position.y + .93 * data.scale, position.z));
-    this.physics.createCollider(this.rapier.ColliderDesc.capsule(.62 * data.scale, .31 * data.scale), body);
-    this.physicsBodies.push(body);
     const interaction: Interactable = {
       id: data.id, label: `Speak with ${data.title}`, position: position.clone().add(new THREE.Vector3(0, 1.02, 0)),
       range: available ? 2.58 : 3, message: data.line, voice: data.role, available, floorRange: 1.18,
     };
-    const repeatTalk = data.role !== 'guard' && data.role !== 'elder';
-    this.residents.push({ character, interaction, homeYaw: data.yaw, talkingFor: 0, repeatTalk });
+    const motion = new ResidentMotion(character, data.role, this.physics, this.rapier, waypoints, interaction.position);
+    this.residents.push({ interaction, motion });
     this.interactables.push(interaction);
   }
 
@@ -415,8 +405,14 @@ export class Village {
     eye.position.set(0, .08, .76);
     hull.castShadow = true;
     creature.add(hull, eye);
-    creature.position.set(57, this.heightAt(57, 7) + .85, 7);
+    const { x, z } = nexusPoint(57, 7);
+    this.placeAt(creature, x, z);
+    creature.position.y += .85;
     return creature;
+  }
+
+  private placeAt(group: THREE.Group, x: number, z: number): void {
+    group.position.set(x, this.heightAt(x, z), z);
   }
 
   private placeStructure(group: THREE.Group, colliders: StructureCollider[]): void {

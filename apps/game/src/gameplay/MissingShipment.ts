@@ -12,7 +12,7 @@ interface ShipmentObjective {
 
 const objectives: Record<ShipmentStage, ShipmentObjective> = {
   manifest: { description: 'Read the cargo manifest inside the Nexus Trading Post.', target: 'trading:stock', building: 'trading' },
-  courier: { description: 'Ask Tariq by the east gate about the missing Atelier crate.', target: 'east-courier' },
+  courier: { description: 'Ask Tariq by the east road about the missing Atelier crate.', target: 'east-courier' },
   recover: { description: 'At the east-road lift, wait for the green lamp. Press E to freeze the lift, then F to recover the crate.', target: 'cargo-lift' },
   deliver: { description: 'Bring the crate to Amin inside the Arcane Atelier.', target: 'atelier-keeper', building: 'atelier' },
   complete: { description: 'Shipment delivered. Press C to search for nearby time echoes.' },
@@ -37,11 +37,11 @@ export class MissingShipment {
   public interact(id: string, liftPickup: LiftPickup): string | undefined {
     if (id === 'trading:stock' && this.current === 'manifest') {
       this.current = 'courier';
-      return 'The last crate for the Atelier never arrived. The manifest lists Tariq as the courier. Look for him by the east gate.';
+      return 'The last crate for the Atelier never arrived. The manifest lists Tariq as the courier. Look for him by the east road.';
     }
     if (id === 'east-courier' && this.current === 'courier') {
       this.current = 'recover';
-      return 'Tariq: My crate is on the old lift, east of the gate. Freeze it when the lamp goes green, then pull the crate onto the landing.';
+      return 'Tariq: My crate is on the old lift, east of the market. Freeze it when the lamp goes green, then pull the crate onto the landing.';
     }
     if (id === 'cargo-lift') {
       if (this.crateRecovered) return 'The lift is empty. The Atelier shipment has been recovered.';

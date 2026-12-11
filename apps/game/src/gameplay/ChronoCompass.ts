@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { QuestProgress } from '@tyron/shared/types';
 import type { Interactable } from '../scenes/Village';
+import { nexusPoint } from '../scenes/NexusLayout';
 
 export const COMPASS_RANGE = 34;
 
@@ -32,7 +33,8 @@ export class ChronoCompass {
     progress?: QuestProgress,
   ) {
     this.group.name = 'Chrono Compass echoes';
-    this.echoes = echoes.map(({ id, title, line, x, z }) => {
+    this.echoes = echoes.map(({ id, title, line, x: localX, z: localZ }) => {
+      const { x, z } = nexusPoint(localX, localZ);
       const position = new THREE.Vector3(x, heightAt(x, z) + .83, z);
       const model = this.createEcho(position);
       if (progress?.revealedEchoes?.includes(id) || progress?.readEchoes?.includes(id)) this.revealed.add(id);

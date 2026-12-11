@@ -4,6 +4,7 @@ import type { Vector3 } from 'three';
 import type { CombatMove } from '../gameplay/CombatMoves';
 import type { Footfall } from '../gameplay/FootfallClock';
 import type { NexusRole } from '../gameplay/NexusCharacter';
+import type { SkiffStatus } from '../gameplay/WindSkiff';
 
 const steps = ['grass-1', 'grass-2', 'grass-3', 'stone-1', 'stone-2', 'stone-3'];
 const voices = ['elder', 'worker', 'villager', 'mechanic', 'merchant', 'guard'].map((role) => `voice-${role}`);
@@ -21,6 +22,7 @@ export class GameAudio {
   private context?: AudioContext;
   private master?: GainNode;
   private hum?: { source: AudioBufferSourceNode; level: GainNode; pan: StereoPannerNode };
+  private motor?: { source: OscillatorNode; level: GainNode };
   private readonly clips = new Map<string, Promise<AudioBuffer | undefined>>();
   private readonly playing = new Set<AudioBufferSourceNode>();
   private dialogue?: AudioBufferSourceNode;
@@ -39,6 +41,15 @@ export class GameAudio {
       this.master.connect(this.context.destination);
       for (const name of assets) void this.load(name);
       void this.startHum();
+      const source = this.context.createOscillator();
+      const level = this.context.createGain();
+      const filter = this.context.createBiquadFilter();
+      source.type = 'triangle';
+      filter.frequency.value = 240;
+      level.gain.value = 0;
+      source.connect(filter).connect(level).connect(this.master);
+      source.start();
+      this.motor = { source, level };
     }
     if (this.context.state === 'suspended') void this.context.resume().catch(() => undefined);
   }
@@ -56,6 +67,7 @@ export class GameAudio {
       for (const sound of this.playing) sound.stop();
       this.playing.clear();
       if (this.hum && this.context) this.hum.level.gain.setTargetAtTime(0, this.context.currentTime, .11);
+      this.updateMotor();
     }
   }
 
@@ -93,9 +105,18 @@ export class GameAudio {
     this.hum.pan.pan.setTargetAtTime(pan * .64, this.context.currentTime, .19);
   }
 
+  public updateMotor(vehicle?: SkiffStatus): void {
+    if (!this.motor || !this.context) return;
+    const { currentTime } = this.context;
+    const speed = vehicle?.speed ?? 0;
+    this.motor.source.frequency.setTargetAtTime(48 + speed * 3.4, currentTime, .12);
+    this.motor.level.gain.setTargetAtTime(this.inGame && vehicle ? .043 + speed * .0022 : 0, currentTime, .14);
+  }
+
   public dispose(): void {
     this.setInGame(false);
     this.hum?.source.stop();
+    this.motor?.source.stop();
     void this.context?.close().catch(() => undefined);
     this.context = undefined;
   }
